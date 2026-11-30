@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.3.1 (2026-11-30)
+
+Comparativo a partir de `v0.3.0`.
+
+### Destaques
+
+Servidor MCP oficial (stdio e streamable-http com 35 tools e travas fiscais fail-closed), cálculo gTribSN do Simples Nacional (NT 2026.005) e vigência nos catálogos RFB, trilha de auditoria (/api/audit-logs), licença AGPL-3.0, CI completo com trava anti-drift do pynfse e documentação atualizada.
+
+### Novas Funcionalidades
+
+- `74211bf` feat: adiciona servidor MCP oficial, atualiza documentação e corrige schema de clientes A1 (cleiton)
+- `36d4b6a` feat: adiciona cálculo do Simples Nacional e vigência nos catálogos (cleiton)
+- `d680328` feat: adiciona licenca AGPL-3.0, trilha de auditoria, SSoT de emissao e sync honesto (cleiton)
+
+### Infraestrutura, Build e CI/CD
+
+- `632cd78` ci: adiciona pipeline completo e bloqueia drift do pynfse (cleiton)
+
+### Melhorias Gerais
+
+- `fa23ddd` chore: ajusta layout dos filtros de auditoria e controles de autenticação (cleiton)
+
+### Resumo por Camada
+
+- **CI/CD & Automação**: 2 arquivo(s)
+- **Raiz & Configuração**: 12 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 24 arquivo(s)
+- **Documentação**: 6 arquivo(s)
+- **Frontend SPA**: 6 arquivo(s)
+- **Testes Automatizados**: 7 arquivo(s)
+- **Desktop Tauri & Empacotamento**: 2 arquivo(s)
+
 ## v0.3.0 (2026-11-24)
 
 Comparativo a partir de `v0.2.4`.
