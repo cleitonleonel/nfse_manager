@@ -6,7 +6,7 @@ Esta seção documenta os padrões de qualidade de código, a suíte de testes a
 
 ## 1. Suíte de Testes Automatizados (`tests/`)
 
-Os testes utilizam **Pytest** e `fastapi.testclient.TestClient` conectados ao banco **PostgreSQL** ou SQLite WAL em fallback (**74 testes automatizados**):
+Os testes utilizam **Pytest** e `fastapi.testclient.TestClient` / `httpx.ASGITransport` validados tanto em **SQLite limpo** quanto em **PostgreSQL 16** (**116 testes automatizados**):
 
 ```bash
 poetry run pytest -v
@@ -16,8 +16,8 @@ poetry run pytest -v
 
 - **`tests/test_adn_emission_and_tax.py`**:
   - CRUD completo de clientes com campos fiscais ADN v1.01 e persistência de certificado `.pfx` em `backend/certificados/`.
-  - Contagem e busca nos catálogos fiscais (`18 CST`, `138 cClassTrib`, `338 cTribNac`, `28 cIndOp`, `Anexo VIII`).
-  - Calculadora tributária nos cenários `2026`, `2027` e `2033+`, incluindo reduções de alíquota (`Saúde 60%`, `Prouni 60%/100%`, `Profissão Regulamentada 30%`, `Locação Imóvel 70%`).
+  - Contagem, vigência (`data_competencia`) e busca nos catálogos fiscais (`CST`, `cClassTrib`, `cTribNac`, `cIndOp`, `Anexo VIII` e atividades do Simples Nacional `cAtivSN`).
+  - Calculadora tributária nos cenários `2026`, `2027` e `2033+`, incluindo reduções de alíquota (`Saúde 60%`, `Prouni 60%/100%`, `Profissão Regulamentada 30%`, `Locação Imóvel 70%`) e cálculo dedicado `gTribSN` do Simples Nacional (`/api/tax/calculate-simples`).
   - Regras de validação IBS/CBS (`E0905`, `E0910`, `E0931`, `E0958`, `E0959`, `E0966`).
   - Geração de XML, assinatura `XML-DSig` (`infDPS` e `infPedReg`), validação contra schemas `XSD v1.01` e emissão/substituição/cancelamento ADN.
   - Filtro de combinações `NBS × cClassTrib × cIndOp`, persistência SMTP por cliente com preservação de senha e download sob demanda de XML/PDF no envio de e-mail.
@@ -34,19 +34,25 @@ poetry run pytest -v
   - Relatório mensal por competência (`/api/reports/competencia`) nos formatos JSON, CSV e XLSX separando notas ativas, canceladas/substituídas e pendentes na fila.
 - **`tests/test_batch_emission_v2.py`**:
   - Módulo persistente `/api/batch-emission`: leitura CSV (`;` e `,`), XLSX com zeros à esquerda, validação em 3 níveis (estrutural, cadastral e fiscal/XSD), correção inline por linha (`PATCH`), processamento sequencial tolerante a rejeições (`REJECTED`), recuperação idempotente de `UNKNOWN` via `consultar_dps`, cancelamento de pendentes e exportação CSV/XLSX.
-- **`tests/test_router_auth_guards.py`**:
-  - Proteção JWT obrigatória (`401`) em todos os routers de negócio, RBAC `admin` vs `operador` (`403`), gestão completa via `PATCH /api/auth/users/{id}`, bloqueio contra auto-rebaixamento/exclusão do último admin, `NFSE_ALLOW_PUBLIC_REGISTER=0`, `/api/system/environment`, `NFSE_DISABLE_SELF_UPDATE=1`, proteção contra Path Traversal em `/api/download/file` e envio de suporte (E-mail + Telegram).
+- **`tests/test_router_auth_guards.py`**, **`tests/test_user_client_isolation.py`** e **`tests/test_r1_r2_audit_security.py`**:
+  - Proteção JWT obrigatória (`401`), isolamento multi-empresa (`user_clients`), proteção anti-IDOR, trilha de auditoria (`GET /api/audit-logs`), gestão de equipe, `NFSE_ALLOW_PUBLIC_REGISTER=0`, `/api/system/environment`, `NFSE_DISABLE_SELF_UPDATE=1` e proteção contra Path Traversal.
+- **`tests/test_r3_emission_batch_ssot.py`**:
+  - Fonte única de verdade (SSoT) entre emissão individual, lote legado e módulo persistente `/api/batch-emission`, além de feedback honesto em falhas de sincronização.
 - **`tests/test_multiuser_wts_concurrency.py`**:
   - Diretórios portáveis (`NFSE_DATA_DIR`, `NFSE_CERTS_DIR`, `NFSE_DOWNLOADS_DIR`), reserva concorrente de `ultimo_numero_dps` em múltiplas threads sem colisão, persistência de tarefas em `background_tasks` (`TaskStore`) e lock distribuído do `SchedulerService` (`scheduler_locks` / `NFSE_SCHEDULER_MODE=disabled`).
+- **`tests/test_lockfile_pynfse_sync.py`**:
+  - Bloqueia drift entre o checkout local editável do `pynfse` (`emissor_nfse`) e o `resolved_reference` travado em `poetry.lock`, evitando quebras de boot em builds Docker/CI.
+- **`tests/test_mcp_server.py`**:
+  - Políticas de segurança do servidor MCP (`mcp_server/`), trava de loopback no `streamable-http`, proteção anti-bypass de produção na fila/cancelamento/substituição, autenticação JWT real com auto-refresh em `401`, RBAC/anti-IDOR e integração real de tools de consulta, catálogos, cálculos e `preview_dps`.
 
 ---
 
 ## 2. Linter e Qualidade de Código (Ruff)
 
-O projeto utiliza o **Ruff** configurado no `pyproject.toml` (`src = ["backend", "tests"]`, `line-length = 120`):
+O projeto utiliza o **Ruff** configurado no `pyproject.toml` (`src = ["backend", "mcp_server", "tests"]`, `line-length = 120`):
 
 ```bash
-poetry run ruff check backend tests
+poetry run ruff check --no-cache backend mcp_server tests manage.py scripts
 ```
 
 ---
@@ -87,24 +93,29 @@ poetry run python scripts/sync_version.py
 
 ## 4. Pipelines GitHub Actions (`.github/workflows/`)
 
-O repositório conta com três workflows automatizados:
+O repositório conta com quatro workflows automatizados:
 
-### 4.1. Auto-Release (`.github/workflows/auto-release.yml`)
+### 4.1. Integração Contínua — CI (`.github/workflows/ci.yml`)
+- Disparado automaticamente em todo `push` e `pull_request` nas branches `main`/`master` (ou manualmente via `workflow_dispatch`), com `permissions: contents: read` (**sem criar tags ou releases**).
+- Instala dependências exatamente conforme `poetry.lock` (`poetry install --with dev,mcp --no-interaction`).
+- Valida `ruff check`, sintaxe JS (`node --check` em `frontend/js/`), smoke test de boot do `app.main` com o `pynfse` travado no lockfile, suíte completa `pytest` em **SQLite limpo** e em **PostgreSQL 16** (`postgres:16-alpine`), e `mkdocs build --strict`.
+
+### 4.2. Auto-Release (`.github/workflows/auto-release.yml`)
 - Disparado automaticamente em `push` para `main`/`master`, `workflow_dispatch` ou ao mesclar Pull Request com a label `release`.
 - Sobe um container de serviço `postgres:16-alpine`.
 - Instala dependências com Poetry e executa `ruff check` + `pytest -v`.
 - Lê a versão via `PYTHONPATH=backend poetry run python -c "from app.version import VERSION; print(VERSION)"`.
 - Se a tag `vX.Y.Z` ainda não existir no remoto, cria a tag, publica a Release no GitHub com as notas extraídas do `CHANGELOG.md` e aciona o workflow `desktop-installers.yml`.
 
-### 4.2. Instaladores Desktop Multi-OS (`.github/workflows/desktop-installers.yml`)
+### 4.3. Instaladores Desktop Multi-OS (`.github/workflows/desktop-installers.yml`)
 - Disparado manualmente (`workflow_dispatch`) ou automaticamente ao enviar uma tag `v*`.
-- Executa em matriz **`ubuntu-latest`** e **`windows-latest`**.
+- Executa em matriz **`ubuntu-22.04`** e **`windows-latest`**.
 - Empacota o sidecar Python via PyInstaller (`ui/build_sidecar.sh` / `ui/build_sidecar.ps1`) e compila o app Tauri.
 - Publica os artefatos e os anexa diretamente na GitHub Release:
   - **Linux**: `.deb` e `.AppImage`
   - **Windows**: `.msi` e `.exe` (NSIS)
 
-### 4.3. Publicação no GitHub Pages (`.github/workflows/docs.yml`)
+### 4.4. Publicação no GitHub Pages (`.github/workflows/docs.yml`)
 - Disparado automaticamente a cada `push` em `main` / `master` (ou manualmente via `workflow_dispatch`).
 - Instala o `mkdocs-material` e executa `mkdocs build --strict`.
 - Publica o site estático diretamente no **GitHub Pages** usando `actions/upload-pages-artifact` e `actions/deploy-pages`.

@@ -9,11 +9,12 @@ O **NFSe Manager Pro** integra o pacote `pynfse.adn` através da camada [`AdnSer
 A aplicação consome os catálogos oficiais mantidos pela `pynfse` (base RFB `V0073` + Anexos VII v1.03.00 e VIII v1.02.00) e permite atualizá-los diretamente na interface (**Sistema & Administração → Catálogos Tributários Oficiais**) ou via API (`/api/catalogs/sync`) sem depender de terceiros:
 
 - **18 Códigos de Situação Tributária (`CST`)** do IBS/CBS (`/api/catalogs/cst`).
-- **173+ Classificações Tributárias (`cClassTrib`)** da Reforma Tributária (`/api/catalogs/cclasstrib`), com filtro por `apenas_nfse=true`, `apenas_anexo_viii=true`, indicadores de redução de alíquota, diferimento, crédito presumido e estorno.
+- **173+ Classificações Tributárias (`cClassTrib`)** da Reforma Tributária (`/api/catalogs/cclasstrib`), com filtro por `apenas_nfse=true`, `apenas_anexo_viii=true`, vigência por `data_competencia` (`AAAA-MM-DD`), indicadores de redução de alíquota, diferimento, crédito presumido e estorno.
 - **920 Códigos NBS Oficiais** (`/api/catalogs/nbs` e `/api/catalogs/nbs/{c_nbs}/combinacoes`), cobrindo tanto os **731 NBS do Anexo VIII** quanto os demais códigos com enquadramento na **Regra Geral** (`CST 000` / `cClassTrib 000001` / `cIndOp 100301`).
 - **338 Códigos de Tributação Nacional (`cTribNac` — 6 dígitos)** distribuídos nos 41 grupos da **LC 116/2003** (`/api/catalogs/servicos` e `/api/catalogs/lc116`), integrados na tela de emissão via seletor pesquisável.
 - **1.603+ Correlações Oficiais do Anexo VIII** cruzando `Item LC 116 x cTribNac x NBS x cIndOp x cClassTrib` (`/api/catalogs/correlacoes`), com filtro automático por `cTribNac` ou listagem completa na interface.
-- **48+ Códigos Indicadores de Operação (`cIndOp`)** combinando o Anexo VII v1.03.00 e a Calculadora RFB (`/api/catalogs/indop`).
+- **48+ Códigos Indicadores de Operação (`cIndOp`)** combinando o Anexo VII v1.03.00 e a Calculadora RFB (`/api/catalogs/indop`, com filtro de vigência por `data_competencia`).
+- **Atividades do Simples Nacional (`cAtivSN`)** (`/api/catalogs/atividades-simples` e `/api/catalogs/simples-nacional`), seguindo a **NT 2026.005** / base RFB `V0073` com regras de Fator R, regimes de apuração e vigência.
 
 > 💡 **Atualização em ambiente multiusuário / WTS:** As sincronizações via `POST /api/catalogs/sync` (exclusivo para administradores) salvam os arquivos JSON no diretório compartilhado definido por `NFSE_CATALOGS_DIR` (padrão `{NFSE_DATA_DIR}/catalogs`), aplicando a atualização imediatamente sem reinstalar o aplicativo.
 
@@ -40,6 +41,14 @@ O motor aplica automaticamente os percentuais de redução previstos na LC 214/2
 - **`200025` (CST `200`) — Prouni**: redução assimétrica de **60%** no IBS e **100%** na CBS.
 - **`200052` (CST `200`) — Profissões intelectuais regulamentadas**: redução de **30%** no IBS e **30%** na CBS.
 - **`200027` (CST `200`) — Locação, cessão e arrendamento de bens imóveis**: redução de **70%** no IBS e **70%** na CBS.
+
+### Cálculo `gTribSN` — Simples Nacional (`POST /api/tax/calculate-simples`)
+
+Atendendo à **NT 2026.005 / NT 009**, o motor disponibiliza cálculo dedicado para o grupo **`gTribSN`** (IBS/CBS apurados por dentro do Simples Nacional na NFS-e), além de integração direta no `POST /api/tax/calculate`:
+
+- Suporte a `op_simp_nac` (`3` = ME/EPP, `4` = Opção Pendente) e `reg_ap_ibscbs_sn` (`1` = SN Pleno, `2` = Excesso de Sublimite, `3` = Regime Regular por fora).
+- Seleção da atividade `c_ativ_sn` (`07..14`, `90`) com validação obrigatória de `fator_r` para a atividade `09` (Anexo III vs. Anexo V).
+- Precisão decimal estendida nas alíquotas efetivas do PGDAS-D (`p_ibs_sn`, `p_cbs_sn`) e respeito à vigência por `data_competencia` / `ano_competencia`.
 
 ---
 

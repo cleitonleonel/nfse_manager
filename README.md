@@ -73,9 +73,13 @@ O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNP
   - **Envio de XML + DANFSe por E-mail (`/api/adn/nfse/{id}/enviar-email`)**: disparo via SMTP próprio do Prestador (com botão **"Usar envio padrão"** carregando `DEFAULT_SMTP_*` do `.env`) ou fallback global do sistema, cabeçalho `Reply-To` para o e-mail do cliente, recuperação/download sob demanda de XML e PDF ausentes (`ensure_invoice_files`) e bloqueio HTTP `422` caso nenhum anexo esteja disponível.
   - Cancelamento de NFS-e (`e101101`) e Substituição de NFS-e (`<subst>` + evento `e105102`).
   - Consulta de parâmetros municipais (convênio e alíquotas por código IBGE).
-- **Motor Tributário da Reforma Tributária (NT 1.101 / LC 214/2025)**:
-  - Catálogos oficiais embarcados e atualizáveis (`V0073`): 18 `CST`, 173 `cClassTrib`, 920 códigos `NBS`, 338 serviços `cTribNac`, subitens da `LC 116/2003`, 1.603 correlações do `Anexo VIII` v1.02.00 e 48 indicadores `cIndOp` (Anexo VII v1.03.00 + Calculadora RFB), com sincronização via API oficial RFB/`gov.br` em `NFSE_CATALOGS_DIR`.
-  - Cálculo integrado de `ISSQN`, retenções federais (`PIS`, `COFINS`, `IRRF`, `CSLL`, `INSS`) e `IBS/CBS` (com suporte a reduções de alíquota, diferimento, crédito presumido, tributação regular e compras governamentais).
+- **Motor Tributário da Reforma Tributária (NT 1.101 / LC 214/2025 / NT 2026.005)**:
+  - Catálogos oficiais embarcados e atualizáveis (`V0073`): 18 `CST`, 173 `cClassTrib`, 920 códigos `NBS`, 338 serviços `cTribNac`, subitens da `LC 116/2003`, 1.603 correlações do `Anexo VIII` v1.02.00, 48 indicadores `cIndOp` (Anexo VII v1.03.00 + Calculadora RFB) e atividades do **Simples Nacional (`cAtivSN`)**, com filtro de vigência por `data_competencia` e sincronização via API oficial RFB/`gov.br` em `NFSE_CATALOGS_DIR`.
+  - Cálculo integrado de `ISSQN`, retenções federais (`PIS`, `COFINS`, `IRRF`, `CSLL`, `INSS`), `IBS/CBS` (reduções, diferimento, crédito presumido, tributação regular e compras governamentais) e grupo **`gTribSN`** do Simples Nacional (`/api/tax/calculate-simples`).
+- **Trilha de Auditoria (`/api/audit-logs`)**:
+  - Registro auditável de logins, operações de equipe, empresas, emissões, cancelamentos, substituições, sincronizações e catálogos com consulta filtrável e paginada para administradores.
+- **Servidor MCP Oficial para Agentes de IA (`mcp_server/`)**:
+  - Servidor Model Context Protocol via **`stdio`** (padrão para Antigravity, Claude Desktop, Cursor e VS Code) ou **`streamable-http`** (com trava de loopback por padrão), oferecendo **35 tools** (consultas, relatórios, catálogos RFB, cálculos tributários, sincronizações, `preview_dps` e operações ADN) herdando 100% do RBAC/auditoria da API REST e com travas fiscais *fail-closed* separadas para homologação e produção (veja [`docs/mcp.md`](docs/mcp.md)).
 - **Analytics e Relatórios**:
   - Dashboard com KPIs financeiros, gráfico temporal (`7d`, `30d`, `90d`, `12m`), ranking de clientes e enriquecimento de notas via XML.
   - Exportação de relatórios financeiros em **JSON**, **CSV** e **XLSX (Excel)** e **Conferência Mensal por Competência (`/api/reports/competencia`)** separando notas ativas, pendentes em fila e canceladas/substituídas sem somar valores cancelados no faturamento.
@@ -534,7 +538,7 @@ O schema é gerenciado via SQLAlchemy em [`backend/app/models.py`](file:///home/
 poetry run pytest -v
 
 # Verificar formatação e lint (Ruff)
-poetry run ruff check backend tests
+poetry run ruff check --no-cache backend mcp_server tests manage.py scripts
 ```
 
 ### Versionamento e Releases
@@ -574,6 +578,7 @@ poetry run python scripts/sync_version.py
 ```
 
 No GitHub Actions:
+- [`.github/workflows/ci.yml`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/.github/workflows/ci.yml): executa em todo `push`/`pull_request` na branch principal (`permissions: contents: read`, sem criar tags) validando `poetry.lock`, `ruff`, `node --check`, boot do backend, `pytest` em SQLite limpo + PostgreSQL 16 e `mkdocs build --strict`.
 - [`.github/workflows/auto-release.yml`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/.github/workflows/auto-release.yml): executa em `push` para `main`/`master` (ou PR com label `release` / `workflow_dispatch`), sobe `postgres:16-alpine`, executa `ruff` e `pytest`, lê `app.version.VERSION` e, caso a tag `vX.Y.Z` ainda não exista, cria a tag/release e aciona os instaladores desktop automaticamente.
 - [`.github/workflows/desktop-installers.yml`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/.github/workflows/desktop-installers.yml): compila em matriz **Linux (`.deb` / `.AppImage`)** e **Windows (`.msi` / `.exe`)** ao publicar tag `v*` ou sob demanda (`workflow_dispatch`).
 
@@ -583,6 +588,7 @@ No GitHub Actions:
 
 Consulte também na pasta [`docs/`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/docs):
 
+- **[`docs/mcp.md`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/docs/mcp.md)**: guia completo do Servidor MCP oficial (`stdio` / `streamable-http`, variáveis de ambiente, travas de segurança e exemplos de configuração).
 - **[`docs/arquitetura-e-uso.md`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/docs/arquitetura-e-uso.md)**: detalhamento profundo da arquitetura, fluxos de sequência, regras de cálculo da Reforma Tributária (NT 1.101), estrutura dos containers Docker e guia de extensão de novos routers.
 - **[`ui/README.md`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/ui/README.md)**: guia específico do empacotamento desktop com Tauri e PyInstaller.
 - **[`docs/nt008.pdf`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/docs/nt008.pdf)**: Nota Técnica de referência da NFS-e Nacional.

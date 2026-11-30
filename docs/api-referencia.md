@@ -95,15 +95,17 @@ curl -X POST "http://localhost:8000/api/clients" \
 | Método | Rota | Parâmetros de Query |
 | :--- | :--- | :--- |
 | `GET` | `/api/catalogs/cst` | `apenas_nfse` (`bool`) |
-| `GET` | `/api/catalogs/cclasstrib` | `cst`, `apenas_nfse`, `apenas_anexo_viii`, `q` |
-| `GET` | `/api/catalogs/cclasstrib/{codigo}` | — |
+| `GET` | `/api/catalogs/cclasstrib` | `cst`, `apenas_nfse`, `apenas_anexo_viii`, `q`, `data_competencia` (`AAAA-MM-DD`) |
+| `GET` | `/api/catalogs/cclasstrib/{codigo}` | `data_competencia` (`AAAA-MM-DD` para validar vigência) |
 | `GET` | `/api/catalogs/servicos` | `item_lc116`, `q`, `limite` |
 | `GET` | `/api/catalogs/servicos/{c_trib_nac}` | — |
 | `GET` | `/api/catalogs/lc116` | — |
 | `GET` | `/api/catalogs/correlacoes` | `q`, `item_lc116`, `c_trib_nac`, `c_nbs`, `c_class_trib`, `indop`, `limite` |
 | `GET` | `/api/catalogs/nbs` | `q`, `item_lc116`, `apenas_anexo_viii`, `limite` (lista oficial completa com 920+ NBS) |
 | `GET` | `/api/catalogs/nbs/{c_nbs}/combinacoes` | `c_trib_nac` (retorna `cClassTrib` e `cIndOp` compatíveis no Anexo VIII ou Regra Geral) |
-| `GET` | `/api/catalogs/indop` | — |
+| `GET` | `/api/catalogs/indop` | `data_competencia` (`AAAA-MM-DD`) |
+| `GET` | `/api/catalogs/atividades-simples` | `apenas_nfse` (`bool`), `data_competencia` (`AAAA-MM-DD` — códigos `cAtivSN` da NT 2026.005) |
+| `GET` | `/api/catalogs/simples-nacional` | — (catálogo completo do Simples Nacional: atividades, regimes, `tpRBSN` e transição) |
 | `GET` | `/api/catalogs/favoritos` | — |
 | `GET` | `/api/catalogs/status` | `check_remote` (`bool` para checar versão vigente na RFB e `gov.br/nfse`) |
 | `POST` | `/api/catalogs/sync` | `force`, `validar_calculadora` (**Admin** — sincroniza tabelas oficiais no `NFSE_CATALOGS_DIR`) |
@@ -114,8 +116,9 @@ curl -X POST "http://localhost:8000/api/clients" \
 
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
-| `POST` | `/api/tax/calculate` | Calcula `ISSQN`, retenções federais e `IBS/CBS` |
-| `POST` | `/api/tax/validate-ibscbs` | Valida compatibilidade entre `CST`, `cClassTrib`, `cIndOp`, `cTribNac` e grupos especiais |
+| `POST` | `/api/tax/calculate` | Calcula `ISSQN`, retenções federais, `IBS/CBS` e apuração opcional do Simples Nacional (`gTribSN`) |
+| `POST` | `/api/tax/calculate-simples` | Calcula o grupo `gTribSN` (IBS/CBS por dentro do Simples Nacional — NT 2026.005 / NT 009) |
+| `POST` | `/api/tax/validate-ibscbs` | Valida compatibilidade entre `CST`, `cClassTrib`, `cNBS`, `cIndOp`, `cTribNac`, vigência (`data_competencia`) e grupos especiais |
 
 ---
 

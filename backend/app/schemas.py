@@ -7,7 +7,7 @@ from decimal import Decimal
 class ClientBase(BaseModel):
     cnpj: str
     razao_social: str
-    username: str
+    username: Optional[str] = None
     description: Optional[str] = None
     cert_path: Optional[str] = None
     save_path: Optional[str] = None

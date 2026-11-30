@@ -54,10 +54,10 @@ jobs:
       - name: Install Poetry and locked dependencies
         run: |
           pip install --no-cache-dir poetry
-          poetry install --with dev --no-interaction
+          poetry install --with dev,mcp --no-interaction
 
       - name: Lint Python (ruff)
-        run: poetry run ruff check --no-cache backend tests manage.py scripts
+        run: poetry run ruff check --no-cache backend mcp_server tests manage.py scripts
 
       - name: Check Frontend JS syntax
         run: find frontend/js -name '*.js' -print0 | xargs -0 -n1 node --check

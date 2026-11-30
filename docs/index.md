@@ -17,7 +17,9 @@ O **NFSe Manager Pro** combina:
 - **Motor Fiscal Nacional (`pynfse` / `pynfse.adn`)**:
   - Robô de captura e download no Portal Nacional (`ClienteNfseNacional`) + gerador local de PDF DANFSE (`DanfseGenerator`).
   - Emissão de DPS v1.01, Cancelamento (`e101101`) e Substituição (`e105102`) via mTLS com assinatura digital A1 `XML-DSig` e validação `XSD v1.01`.
-  - Catálogos oficiais e calculadora da Reforma Tributária (`LC 214/2025` e `NT 1.101`).
+  - Catálogos oficiais atualizáveis com vigência e calculadora da Reforma Tributária (`LC 214/2025`, `NT 1.101` e `gTribSN` do Simples Nacional — NT 2026.005).
+- **Trilha de Auditoria e Isolamento Multi-Empresa**: controle RBAC (`admin` vs `operador`), vínculos `user_clients` e registro completo de operações críticas em `audit_logs`.
+- **Servidor MCP (`mcp_server/`)**: integração nativa via Model Context Protocol (`stdio` e `streamable-http`) para agentes de IA com travas fiscais *fail-closed* para homologação e produção.
 - **Frontend Web SPA (`frontend/`)**: interface responsiva em HTML5/CSS3/JS ES6 com suporte a tema claro/escuro e container Nginx dedicado.
 - **Aplicativo Desktop Nativo (`ui/`)**: empacotamento multiplataforma com **Tauri (Rust)**.
 
@@ -53,6 +55,7 @@ docker compose up -d --build
 - **[Visão de Arquitetura](arquitetura.md)**: organização em camadas, estrutura de diretórios e diagramas de sequência.
 - **[Banco de Dados (PostgreSQL)](banco-de-dados.md)**: modelagem detalhada das tabelas `clients` e `invoices`.
 - **[Reforma Tributária & Emissão ADN v1.01](reforma-tributaria-adn.md)**: regras de cálculo `IBS/CBS` (`2026`, `2027–2032`, `2033+`), catálogos fiscais, assinatura `XML-DSig` e eventos `e101101` / `e105102`.
-- **[Referência da API REST](api-referencia.md)**: contratos completos de todos os 9 routers e exemplos práticos `curl`.
+- **[Referência da API REST](api-referencia.md)**: contratos completos de todos os routers REST (incluindo Auditoria, Simples Nacional e Catálogos) e exemplos práticos.
+- **[Servidor MCP (Agentes de IA)](mcp.md)**: configuração via `stdio` ou `streamable-http`, 35 tools e matriz de travas de segurança para operações fiscais.
 - **[Aplicativo Desktop (Tauri)](desktop-tauri.md)**: desenvolvimento e build de instaladores desktop nativos.
-- **[Testes, Versionamento e CI/CD](desenvolvimento-ci.md)**: suíte Pytest, Ruff, auto-update transacional e GitHub Actions.
+- **[Testes, Versionamento e CI/CD](desenvolvimento-ci.md)**: suíte Pytest (SQLite + PostgreSQL 16), Ruff, proteção de lockfile `pynfse` e GitHub Actions.

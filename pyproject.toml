@@ -27,13 +27,19 @@ ruff = ">=0.6.0,<1.0.0"
 pytest-cov = "^4.0.0"
 mkdocs-material = "^9.5.0"
 
+[tool.poetry.group.mcp]
+optional = true
+
+[tool.poetry.group.mcp.dependencies]
+mcp = ">=1.9.0,<2.0.0"
+
 [tool.pytest.ini_options]
-pythonpath = ["backend"]
+pythonpath = ["backend", "."]
 testpaths = ["tests"]
 addopts = "-ra"
 
 [tool.ruff]
-src = ["backend", "tests"]
+src = ["backend", "mcp_server", "tests"]
 line-length = 120
 target-version = "py311"
 
