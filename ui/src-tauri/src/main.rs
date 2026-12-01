@@ -319,6 +319,109 @@ fn resolve_target_url(app_handle: &tauri::AppHandle) -> String {
     local_url
 }
 
+const ALLOWED_RELEASE_URL_PREFIX: &str = "https://github.com/cleitonleonel/nfse_manager/";
+
+#[tauri::command]
+fn get_desktop_update_capabilities() -> serde_json::Value {
+    serde_json::json!({
+        "is_tauri": true,
+        "signed_updater": cfg!(feature = "signed-updater"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "is_appimage": std::env::var_os("APPIMAGE").is_some(),
+    })
+}
+
+#[tauri::command]
+fn open_release_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with(ALLOWED_RELEASE_URL_PREFIX)
+        || trimmed.contains('\n')
+        || trimmed.contains('\r')
+    {
+        return Err("URL externa não permitida pela política de segurança do aplicativo.".to_string());
+    }
+
+    #[cfg(target_os = "linux")]
+    let status = std::process::Command::new("xdg-open").arg(trimmed).spawn();
+
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(trimmed).spawn();
+
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", trimmed])
+        .spawn();
+
+    status
+        .map(|_| ())
+        .map_err(|e| format!("Não foi possível abrir o navegador do sistema: {}", e))
+}
+
+#[tauri::command]
+fn open_local_folder(path: String) -> Result<(), String> {
+    let target = PathBuf::from(path.trim());
+    let canonical = std::fs::canonicalize(&target)
+        .map_err(|e| format!("Pasta não encontrada: {}", e))?;
+    if !canonical.is_dir() {
+        return Err("O caminho informado não é uma pasta válida.".to_string());
+    }
+
+    #[cfg(target_os = "linux")]
+    let status = std::process::Command::new("xdg-open").arg(&canonical).spawn();
+
+    #[cfg(target_os = "macos")]
+    let status = std::process::Command::new("open").arg(&canonical).spawn();
+
+    #[cfg(target_os = "windows")]
+    let status = std::process::Command::new("explorer").arg(&canonical).spawn();
+
+    status
+        .map(|_| ())
+        .map_err(|e| format!("Não foi possível abrir a pasta no gerenciador de arquivos: {}", e))
+}
+
+#[tauri::command]
+async fn install_desktop_update(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(feature = "signed-updater")]
+    {
+        let update = app
+            .updater()
+            .check()
+            .await
+            .map_err(|e| format!("Falha ao consultar o manifesto de atualização assinada: {}", e))?;
+        if !update.is_update_available() {
+            return Ok(serde_json::json!({
+                "supported": true,
+                "updated": false,
+                "message": "Você já está na versão mais recente."
+            }));
+        }
+        let latest_ver = update.latest_version().to_string();
+        app.state::<SidecarState>().kill();
+        update
+            .download_and_install()
+            .await
+            .map_err(|e| format!("Falha ao baixar ou instalar a atualização assinada: {}", e))?;
+        app.restart();
+        #[allow(unreachable_code)]
+        Ok(serde_json::json!({
+            "supported": true,
+            "updated": true,
+            "version": latest_ver
+        }))
+    }
+    #[cfg(not(feature = "signed-updater"))]
+    {
+        let _ = app;
+        Ok(serde_json::json!({
+            "supported": false,
+            "updated": false,
+            "reason": "unsigned_build"
+        }))
+    }
+}
+
 fn main() {
     let quit = CustomMenuItem::new("quit".to_string(), "Encerrar NFSe Manager");
     let show = CustomMenuItem::new("show".to_string(), "Mostrar Janela");
@@ -334,6 +437,12 @@ fn main() {
 
     let app = tauri::Builder::default()
         .manage(sidecar_state)
+        .invoke_handler(tauri::generate_handler![
+            get_desktop_update_capabilities,
+            open_release_url,
+            open_local_folder,
+            install_desktop_update,
+        ])
         .system_tray(system_tray)
         .on_system_tray_event(|app, event| match event {
             SystemTrayEvent::LeftClick { .. } => {

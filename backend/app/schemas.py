@@ -355,6 +355,10 @@ class UpdateDownloadRequest(BaseModel):
     version: Optional[str] = None
 
 
+class InstallerDownloadRequest(BaseModel):
+    asset_name: str
+
+
 class UpdateApplyRequest(BaseModel):
     task_id: str
 

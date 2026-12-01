@@ -4,7 +4,7 @@
     "beforeBuildCommand": "",
     "devPath": "http://localhost:8000",
     "distDir": "http://localhost:8000",
-    "withGlobalTauri": false
+    "withGlobalTauri": true
   },
   "package": {
     "productName": "NFSe Manager Pro",
@@ -82,7 +82,19 @@
       ]
     },
     "security": {
-      "csp": "default-src 'self' http://localhost:8000 http://127.0.0.1:8000; script-src 'self' 'unsafe-inline' blob: http://localhost:8000 http://127.0.0.1:8000; style-src 'self' 'unsafe-inline' http://localhost:8000 http://127.0.0.1:8000; font-src 'self' data: http://localhost:8000 http://127.0.0.1:8000; img-src 'self' data: blob: http://localhost:8000 http://127.0.0.1:8000; connect-src 'self' http: https:; worker-src 'self' blob:"
+      "csp": "default-src 'self' http://localhost:8000 http://127.0.0.1:8000; script-src 'self' 'unsafe-inline' blob: http://localhost:8000 http://127.0.0.1:8000; style-src 'self' 'unsafe-inline' http://localhost:8000 http://127.0.0.1:8000; font-src 'self' data: http://localhost:8000 http://127.0.0.1:8000; img-src 'self' data: blob: http://localhost:8000 http://127.0.0.1:8000; connect-src 'self' http: https:; worker-src 'self' blob:",
+      "dangerousRemoteDomainIpcAccess": [
+        {
+          "domain": "localhost",
+          "windows": ["main"],
+          "enableTauriAPI": true
+        },
+        {
+          "domain": "127.0.0.1",
+          "windows": ["main"],
+          "enableTauriAPI": true
+        }
+      ]
     },
     "updater": {
       "active": false,

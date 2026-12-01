@@ -43,6 +43,7 @@ from app.models import SystemSetting, User
 from app.schemas import (
     DesktopSmtpConfigRequest,
     DesktopSmtpTestRequest,
+    InstallerDownloadRequest,
     SupportMessage,
     UpdateApplyRequest,
     UpdateDownloadRequest,
@@ -388,11 +389,134 @@ def _extract_installer_assets(release_data: dict) -> list[dict]:
     return result
 
 
+def _detect_host_platform() -> str:
+    plat = (sys.platform or "").lower()
+    if plat.startswith("win"):
+        return "windows"
+    if plat == "darwin":
+        return "macos"
+    return "linux"
+
+
+def _resolve_user_installer_downloads_dir() -> Path:
+    """Resolve a pasta de destino para instaladores baixados (prioriza `~/Downloads` se gravável)."""
+    home_dl = Path.home() / "Downloads"
+    try:
+        home_dl.mkdir(parents=True, exist_ok=True)
+        if _is_dir_writable(home_dl):
+            return home_dl
+    except Exception:
+        pass
+    fallback = get_downloads_dir() / "installers"
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
+def _download_official_installer_task(
+    task_id: str,
+    asset_name: str,
+    asset_url: str,
+    latest_version: str,
+    created_by: str | None = None,
+) -> None:
+    """Baixa um instalador oficial da última release do GitHub com progresso real para a pasta Downloads."""
+    try:
+        TaskStore.set_task(
+            task_id,
+            {
+                "status": "running",
+                "phase": "downloading",
+                "message": f"Iniciando download de {asset_name}...",
+                "progress": 2,
+                "filename": asset_name,
+                "version": latest_version,
+            },
+            kind="installer_download",
+            created_by=created_by,
+        )
+
+        safe_name = Path(asset_name).name
+        if not safe_name or safe_name in {".", ".."} or "/" in safe_name or "\\" in safe_name:
+            raise RuntimeError("Nome de instalador inválido.")
+
+        dest_dir = _resolve_user_installer_downloads_dir()
+        dest_path = dest_dir / safe_name
+        tmp_path = dest_dir / f".{safe_name}.{os.getpid()}.part"
+
+        with httpx.Client(follow_redirects=True, timeout=None) as client:
+            with client.stream("GET", asset_url, headers=GITHUB_HEADERS) as response:
+                response.raise_for_status()
+                total = int(response.headers.get("Content-Length", "0") or 0)
+                written = 0
+                with tmp_path.open("wb") as handle:
+                    for chunk in response.iter_bytes(chunk_size=1024 * 256):
+                        if not chunk:
+                            continue
+                        handle.write(chunk)
+                        written += len(chunk)
+                        mb_done = written / (1024 * 1024)
+                        if total > 0:
+                            mb_total = total / (1024 * 1024)
+                            pct = int(min(98, max(3, (written / total) * 98)))
+                            msg = f"Baixando {safe_name}... {mb_done:.1f} MB / {mb_total:.1f} MB"
+                        else:
+                            pct = 50
+                            msg = f"Baixando {safe_name}... {mb_done:.1f} MB"
+                        TaskStore.update_task(
+                            task_id,
+                            phase="downloading",
+                            message=msg,
+                            progress=pct,
+                        )
+
+        os.replace(str(tmp_path), str(dest_path))
+        is_appimage_file = safe_name.lower().endswith(".appimage")
+        if is_appimage_file and os.name != "nt":
+            try:
+                os.chmod(dest_path, 0o755)
+            except OSError:
+                pass
+
+        TaskStore.set_task(
+            task_id,
+            {
+                "status": "completed",
+                "phase": "installer_ready",
+                "message": f"Instalador {safe_name} salvo com sucesso em {dest_dir}.",
+                "progress": 100,
+                "version": latest_version,
+                "filename": safe_name,
+                "saved_path": str(dest_path),
+                "saved_dir": str(dest_dir),
+                "is_appimage": is_appimage_file,
+                "restart_required": False,
+            },
+            kind="installer_download",
+            created_by=created_by,
+        )
+    except Exception as exc:
+        logger.error("Falha ao baixar instalador oficial '%s': %s", asset_name, exc, exc_info=True)
+        TaskStore.set_task(
+            task_id,
+            {
+                "status": "failed",
+                "phase": "failed",
+                "message": f"Falha ao baixar {asset_name}: {exc}",
+                "progress": 0,
+            },
+            kind="installer_download",
+            created_by=created_by,
+        )
+
+
 @router.get("/system/check-update")
 async def check_system_update():
     """Verificar atualizações do sistema."""
     local_changelog = _read_local_changelog(CURRENT_VERSION)
     self_update_allowed = not is_self_update_disabled()
+    deployment_mode = get_deployment_mode(engine.dialect.name)
+    host_platform = _detect_host_platform()
+    is_appimage = bool(os.getenv("APPIMAGE"))
     try:
         data = _latest_release_data()
         latest_tag = (data.get("tag_name") or "").removeprefix("v")
@@ -417,6 +541,9 @@ async def check_system_update():
             "latest_version": latest_tag,
             "update_available": update_available,
             "self_update_allowed": self_update_allowed,
+            "deployment_mode": deployment_mode,
+            "host_platform": host_platform,
+            "is_appimage": is_appimage,
             "download_url": data.get("html_url"),
             "zipball_url": data.get("zipball_url"),
             "assets": installer_assets,
@@ -429,6 +556,9 @@ async def check_system_update():
                 "current_version": CURRENT_VERSION,
                 "update_available": False,
                 "self_update_allowed": self_update_allowed,
+                "deployment_mode": deployment_mode,
+                "host_platform": host_platform,
+                "is_appimage": is_appimage,
                 "assets": [],
                 "changelog": local_changelog,
                 "error": exc.detail,
@@ -440,10 +570,65 @@ async def check_system_update():
         return {
             "current_version": CURRENT_VERSION,
             "self_update_allowed": self_update_allowed,
+            "deployment_mode": deployment_mode,
+            "host_platform": host_platform,
+            "is_appimage": is_appimage,
             "assets": [],
             "changelog": local_changelog,
             "error": str(e),
         }
+
+
+@router.post("/system/update/download-installer")
+def start_official_installer_download(
+    payload: InstallerDownloadRequest,
+    background_tasks: BackgroundTasks,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
+):
+    """Baixa um instalador oficial da última release GitHub para ~/Downloads com progresso (anti-SSRF por allowlist)."""
+    requested_name = (payload.asset_name or "").strip()
+    if not requested_name:
+        raise HTTPException(status_code=400, detail="Informe o nome do instalador oficial para baixar.")
+
+    release_data = _latest_release_data()
+    latest_tag = (release_data.get("tag_name") or "").removeprefix("v")
+    official_assets = _extract_installer_assets(release_data)
+    matched = next((a for a in official_assets if a["name"] == requested_name), None)
+    if not matched:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Instalador '{requested_name}' não encontrado nos arquivos oficiais da última release.",
+        )
+
+    download_url = str(matched.get("download_url") or "")
+    if not download_url.startswith(f"https://github.com/{REPO_OWNER}/{REPO_NAME}/releases/"):
+        raise HTTPException(status_code=400, detail="URL do instalador fora do repositório oficial.")
+
+    task_id = f"inst_{os.urandom(4).hex()}"
+    created_by = getattr(admin, "username", None)
+    background_tasks.add_task(
+        _download_official_installer_task,
+        task_id,
+        matched["name"],
+        download_url,
+        latest_tag,
+        created_by,
+    )
+    AuditService.record(
+        db,
+        action="system.installer_download",
+        entity_type="system",
+        entity_id=task_id,
+        current_user=admin,
+        summary=f"Download de instalador oficial iniciado ({matched['name']} — v{latest_tag}).",
+        details={"task_id": task_id, "asset_name": matched["name"], "version": latest_tag},
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+    return {"task_id": task_id, "filename": matched["name"], "version": latest_tag}
 
 
 def _is_dir_writable(path: Path) -> bool:

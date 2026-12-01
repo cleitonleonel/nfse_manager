@@ -200,3 +200,75 @@ def test_check_update_returns_installer_assets_and_self_update_flag(monkeypatch)
                 assert "nfse-manager_9.9.9_amd64.AppImage.tar.gz.sig" not in names
     finally:
         app.dependency_overrides.clear()
+
+
+
+def test_download_official_installer_allowlist_and_appimage_chmod(monkeypatch, tmp_path):
+    """Valida download assistido de instalador oficial com allowlist anti-SSRF, progresso e chmod +x no AppImage."""
+    import os
+    import stat
+    from unittest.mock import MagicMock
+
+    from app.api.routers import system as sys_router
+    from app.api.state import TaskStore
+
+    fake_release = {
+        "tag_name": "v9.9.9",
+        "html_url": "https://github.com/cleitonleonel/nfse_manager/releases/tag/v9.9.9",
+        "assets": [
+            {
+                "name": "nfse-manager_9.9.9_amd64.AppImage",
+                "size": 16,
+                "browser_download_url": "https://github.com/cleitonleonel/nfse_manager/releases/download/v9.9.9/nfse-manager_9.9.9_amd64.AppImage",
+            },
+            {
+                "name": "evil_external.exe",
+                "size": 16,
+                "browser_download_url": "https://evil.example.com/payload.exe",
+            },
+        ],
+    }
+
+    mock_stream = MagicMock()
+    mock_stream.__enter__.return_value = mock_stream
+    mock_stream.headers = {"Content-Length": "16"}
+    mock_stream.iter_bytes.return_value = [b"APPIMAGE-BINARY!"]
+
+    mock_client = MagicMock()
+    mock_client.__enter__.return_value = mock_client
+    mock_client.stream.return_value = mock_stream
+
+    try:
+        with (
+            patch.object(sys_router, "_latest_release_data", return_value=fake_release),
+            patch.object(sys_router, "_resolve_user_installer_downloads_dir", return_value=tmp_path),
+            patch.object(sys_router.httpx, "Client", return_value=mock_client),
+        ):
+            with TestClient(app) as api_client:
+                # Asset inexistente -> 404
+                r404 = api_client.post("/api/system/update/download-installer", json={"asset_name": "nao_existe.deb"})
+                assert r404.status_code == 404
+
+                # Asset apontando fora do repositório oficial -> 400 (anti-SSRF)
+                r400 = api_client.post("/api/system/update/download-installer", json={"asset_name": "evil_external.exe"})
+                assert r400.status_code == 400
+
+                # Asset oficial AppImage -> 200, grava arquivo e aplica permissão executável
+                r_ok = api_client.post(
+                    "/api/system/update/download-installer",
+                    json={"asset_name": "nfse-manager_9.9.9_amd64.AppImage"},
+                )
+                assert r_ok.status_code == 200
+                task_id = r_ok.json()["task_id"]
+
+                status = TaskStore.get_task(task_id)
+                assert status is not None
+                assert status["status"] == "completed"
+                assert status["phase"] == "installer_ready"
+                saved = tmp_path / "nfse-manager_9.9.9_amd64.AppImage"
+                assert saved.is_file()
+                assert saved.read_bytes() == b"APPIMAGE-BINARY!"
+                if os.name != "nt":
+                    assert bool(stat.S_IMODE(saved.stat().st_mode) & 0o111)
+    finally:
+        pass

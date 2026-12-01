@@ -34,35 +34,302 @@ function resetUpdateUi() {
     state.updateReady = false;
 }
 
-function renderReleaseAssetsFallback(res) {
+async function invokeTauriCommand(cmd, args = {}) {
+    const tauriInvoke = window.__TAURI__?.tauri?.invoke || window.__TAURI__?.invoke;
+    if (typeof tauriInvoke !== 'function') return null;
+    return tauriInvoke(cmd, args);
+}
+
+async function detectDesktopCapabilities() {
+    try {
+        const res = await invokeTauriCommand('get_desktop_update_capabilities');
+        if (res && res.is_tauri) return res;
+    } catch (_) {}
+    return null;
+}
+
+export async function openReleaseUrl(url) {
+    const clean = String(url || '').trim();
+    if (!clean) return;
+    const isTauri = Boolean(window.__TAURI__?.tauri?.invoke || window.__TAURI__?.invoke);
+    if (isTauri) {
+        try {
+            await invokeTauriCommand('open_release_url', { url: clean });
+            completeTaskToast('Navegador Aberto', 'A página da release foi aberta no navegador padrão do sistema.', 3500);
+            return;
+        } catch (err) {
+            await uiAlert({
+                title: 'Abrir Link no Navegador',
+                message: `Não foi possível abrir o navegador automaticamente (${err}). Acesse manualmente:\n${clean}`,
+                variant: 'info',
+            });
+            return;
+        }
+    }
+    const opened = window.open(clean, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+        window.location.href = clean;
+    }
+}
+
+export async function openDownloadedFolder(dirPath) {
+    const clean = String(dirPath || '').trim();
+    if (!clean) return;
+    const isTauri = Boolean(window.__TAURI__?.tauri?.invoke || window.__TAURI__?.invoke);
+    if (isTauri) {
+        try {
+            await invokeTauriCommand('open_local_folder', { path: clean });
+            return;
+        } catch (err) {
+            await uiAlert({
+                title: 'Pasta do Instalador',
+                message: `Instalador salvo em:\n${clean}\n\n(${err})`,
+                variant: 'info',
+            });
+            return;
+        }
+    }
+    await uiAlert({
+        title: 'Pasta do Instalador',
+        message: `O instalador oficial foi salvo em:\n${clean}`,
+        variant: 'info',
+    });
+}
+
+function pickRecommendedInstaller(assets, hostPlatform, isAppImage) {
+    if (!Array.isArray(assets) || assets.length === 0) return null;
+    const plat = (hostPlatform || 'linux').toLowerCase();
+    const sameOs = assets.filter(a => a.platform === plat);
+    if (sameOs.length === 0) return assets[0];
+
+    if (plat === 'linux') {
+        if (isAppImage) {
+            return sameOs.find(a => a.name.toLowerCase().endsWith('.appimage')) || sameOs[0];
+        }
+        return sameOs.find(a => a.name.toLowerCase().endsWith('.deb')) || sameOs[0];
+    }
+    if (plat === 'windows') {
+        return sameOs.find(a => a.name.toLowerCase().endsWith('.exe')) || sameOs[0];
+    }
+    if (plat === 'macos') {
+        return sameOs.find(a => a.name.toLowerCase().endsWith('.dmg')) || sameOs[0];
+    }
+    return sameOs[0];
+}
+
+function getInstallGuidanceHtml(filename, savedPath) {
+    const lower = String(filename || '').toLowerCase();
+    if (lower.endsWith('.appimage')) {
+        return `Permissão de execução (<code>chmod +x</code>) já foi aplicada automaticamente. Feche o aplicativo atual e abra o novo AppImage em <code>${escapeAttr(savedPath)}</code>.`;
+    }
+    if (lower.endsWith('.deb')) {
+        return `Instalador Debian salvo em <code>${escapeAttr(savedPath)}</code>. Abra o arquivo ou execute <code>sudo apt install "${escapeAttr(savedPath)}"</code> para atualizar.`;
+    }
+    if (lower.endsWith('.exe') || lower.endsWith('.msi')) {
+        return `Instalador Windows salvo em <code>${escapeAttr(savedPath)}</code>. Execute-o para atualizar mantendo seus dados e certificados.`;
+    }
+    if (lower.endsWith('.dmg')) {
+        return `Imagem macOS salva em <code>${escapeAttr(savedPath)}</code>. Abra o arquivo e arraste o NFSe Manager Pro para Aplicativos.`;
+    }
+    return `Instalador salvo em <code>${escapeAttr(savedPath)}</code>.`;
+}
+
+function renderInstallerCompletedBox(taskRes) {
+    const assetsBox = document.getElementById('update-release-assets');
+    if (!assetsBox) return;
+    const savedPath = taskRes.saved_path || '';
+    const savedDir = taskRes.saved_dir || '';
+    const filename = taskRes.filename || 'instalador';
+    const isTauri = Boolean(window.__TAURI__?.tauri?.invoke || window.__TAURI__?.invoke);
+
+    assetsBox.style.display = 'block';
+    assetsBox.innerHTML = `
+        <div style="font-size:11px; color:var(--green-text); font-weight:700; text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px;">
+            Instalador pronto para uso (v${escapeAttr(taskRes.version || '')})
+        </div>
+        <div style="font-size:12.5px; color:var(--text); line-height:1.5; margin-bottom:10px;">
+            ${getInstallGuidanceHtml(filename, savedPath)}
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+            ${savedDir && isTauri ? `<button type="button" class="btn btn-primary btn-sm" id="btn-open-downloaded-folder">Abrir pasta Downloads</button>` : ''}
+            ${state.updateInfo?.download_url ? `<button type="button" class="btn btn-secondary btn-sm" id="btn-open-gh-after-dl">Ver Release no GitHub</button>` : ''}
+        </div>
+    `;
+
+    const btnOpenDir = document.getElementById('btn-open-downloaded-folder');
+    if (btnOpenDir) {
+        btnOpenDir.addEventListener('click', () => openDownloadedFolder(savedDir));
+    }
+    const btnGh = document.getElementById('btn-open-gh-after-dl');
+    if (btnGh && state.updateInfo?.download_url) {
+        btnGh.addEventListener('click', () => openReleaseUrl(state.updateInfo.download_url));
+    }
+}
+
+export async function installTauriSignedUpdate() {
+    const btn = document.getElementById('btn-tauri-auto-update');
+    const statusText = document.getElementById('update-status-text');
+    try {
+        if (btn) {
+            btn.disabled = true;
+            btn.innerText = 'Baixando e verificando assinatura...';
+        }
+        setDisplay('update-progress-area', 'block');
+        setProgress(35);
+        setText('update-progress-text', 'Baixando atualização assinada e validando assinatura digital (minisign)...');
+        if (statusText) {
+            statusText.innerText = 'Atualização em andamento. O aplicativo será reiniciado automaticamente ao concluir.';
+        }
+        showTaskToast('Atualizando Aplicativo', 'Baixando e instalando a nova versão assinada...', { autoProgress: true });
+
+        const result = await invokeTauriCommand('install_desktop_update');
+        if (result && result.supported === false) {
+            failTaskToast('Updater Indisponível', 'Este pacote não possui assinatura automática; use o download assistido abaixo.', 5000);
+            setDisplay('update-progress-area', 'none');
+            if (state.updateInfo) {
+                renderReleaseAssetsFallback(state.updateInfo, { is_tauri: true, signed_updater: false });
+            }
+            return;
+        }
+        if (result && result.updated === false) {
+            completeTaskToast('Sistema Atualizado', result.message || 'Você já está na versão mais recente.', 4000);
+            setProgress(100);
+            setText('update-progress-text', result.message || 'Você já está na versão mais recente.');
+            return;
+        }
+        setProgress(100);
+        setText('update-progress-text', 'Atualização aplicada! Reiniciando o NFSe Manager Pro...');
+        completeTaskToast('Atualização Concluída', 'Reiniciando aplicativo...', 4000);
+    } catch (err) {
+        const msg = String(err?.message || err || 'Erro desconhecido no updater nativo.');
+        failTaskToast('Falha no Auto-Updater', msg, 6000);
+        setDisplay('update-progress-area', 'none');
+        if (statusText) {
+            statusText.innerText = `Não foi possível concluir o auto-update automático (${msg}). Você pode baixar o instalador oficial diretamente abaixo.`;
+        }
+        if (btn) {
+            btn.disabled = false;
+            btn.innerText = 'Tentar atualização automática novamente';
+        }
+    }
+}
+
+export async function downloadOfficialInstaller(assetName) {
+    const cleanName = String(assetName || '').trim();
+    if (!cleanName) return;
+    const statusText = document.getElementById('update-status-text');
+
+    try {
+        setDisplay('update-progress-area', 'block');
+        setProgress(3);
+        setText('update-progress-text', `Iniciando download de ${cleanName}...`);
+        if (statusText) {
+            statusText.innerText = `Baixando instalador oficial ${cleanName} para sua pasta Downloads...`;
+        }
+        showTaskToast('Baixando Instalador', `Baixando ${cleanName}...`, { progress: 5, autoProgress: false });
+
+        const res = await api('/system/update/download-installer', 'POST', {
+            asset_name: cleanName,
+        });
+        state.updateTask = res.task_id;
+        state.updateReady = false;
+        startUpdatePoll();
+    } catch (e) {
+        const msg = e?.message || 'Não foi possível iniciar o download do instalador.';
+        failTaskToast('Falha no Download', msg, 5500);
+        setDisplay('update-progress-area', 'none');
+        await uiAlert({ title: 'Erro ao baixar instalador', message: msg, variant: 'error' });
+    }
+}
+
+function renderReleaseAssetsFallback(res, desktopCaps = null) {
     const assetsBox = document.getElementById('update-release-assets');
     if (!assetsBox) return;
     const assets = Array.isArray(res?.assets) ? res.assets : [];
     const releaseUrl = res?.download_url || '';
     const formatMb = (bytes) => (bytes > 0 ? ` (${(bytes / (1024 * 1024)).toFixed(1)} MB)` : '');
 
-    let linksHtml = '';
-    if (assets.length > 0) {
-        linksHtml = `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">` +
-            assets.map(a => {
-                const badge = a.platform === 'windows' ? 'Windows' : (a.platform === 'macos' ? 'macOS' : 'Linux');
-                return `<a class="btn btn-secondary btn-sm" href="${escapeAttr(a.download_url)}" target="_blank" rel="noopener noreferrer">${badge}: ${escapeAttr(a.name)}${formatMb(a.size)}</a>`;
-            }).join('') +
-            `</div>`;
+    const isTauri = Boolean(desktopCaps?.is_tauri || window.__TAURI__?.tauri?.invoke || window.__TAURI__?.invoke);
+    const isDesktopMode = isTauri || res?.deployment_mode === 'desktop';
+    const isServerMode = !isTauri && res?.deployment_mode === 'server';
+    const hostPlatform = desktopCaps?.os || res?.host_platform || 'linux';
+    const isAppImage = Boolean(desktopCaps?.is_appimage || res?.is_appimage);
+    const canSignedUpdate = Boolean(desktopCaps?.signed_updater);
+    const recommended = pickRecommendedInstaller(assets, hostPlatform, isAppImage);
+    const others = assets.filter(a => !recommended || a.name !== recommended.name);
+
+    const platformLabel = (p) => (p === 'windows' ? 'Windows' : (p === 'macos' ? 'macOS' : 'Linux'));
+
+    let primarySection = '';
+    if (isServerMode) {
+        primarySection = `
+            <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px;">Atualização em Servidor / Docker</div>
+            <div style="font-size:12.5px; color:var(--text2); line-height:1.5; margin-bottom:10px;">
+                Este servidor roda em modo gerenciado (Docker/PostgreSQL). Para atualizar com segurança para a <strong>v${escapeAttr(res?.latest_version || '')}</strong>, execute <code>git pull &amp;&amp; docker compose up -d --build</code> no host do servidor.
+            </div>
+        `;
+    } else if (isDesktopMode) {
+        const autoUpdateBtn = canSignedUpdate
+            ? `<button type="button" class="btn btn-primary btn-sm" id="btn-tauri-auto-update">Atualizar Aplicativo Agora (v${escapeAttr(res?.latest_version || '')})</button>`
+            : '';
+        const recommendedBtn = recommended
+            ? `<button type="button" class="btn ${canSignedUpdate ? 'btn-secondary' : 'btn-primary'} btn-sm" data-dl-installer="${escapeAttr(recommended.name)}">Baixar Instalador v${escapeAttr(res?.latest_version || '')} (${escapeAttr(platformLabel(recommended.platform))}: ${escapeAttr(recommended.name)}${formatMb(recommended.size)})</button>`
+            : '';
+
+        const guidance = canSignedUpdate
+            ? `Clique em <strong>Atualizar Aplicativo Agora</strong> para baixar, verificar a assinatura digital e reiniciar automaticamente na <strong>v${escapeAttr(res?.latest_version || '')}</strong>.`
+            : `Clique abaixo para baixar o instalador oficial da <strong>v${escapeAttr(res?.latest_version || '')}</strong> diretamente para sua pasta <strong>Downloads</strong> com acompanhamento de progresso${isAppImage ? ' (com permissão de execução automática)' : ''}.`;
+
+        primarySection = `
+            <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px;">Atualização do Aplicativo Desktop (${escapeAttr(platformLabel(hostPlatform))})</div>
+            <div style="font-size:12.5px; color:var(--text2); line-height:1.5; margin-bottom:10px;">${guidance}</div>
+            <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+                ${autoUpdateBtn}
+                ${recommendedBtn}
+            </div>
+        `;
+    } else {
+        primarySection = `
+            <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px;">Instaladores oficiais da release</div>
+            <div style="font-size:12.5px; color:var(--text2); line-height:1.5; margin-bottom:10px;">
+                Nova versão <strong>v${escapeAttr(res?.latest_version || '')}</strong> disponível. Escolha o instalador do seu sistema abaixo ou abra a release no GitHub.
+            </div>
+        `;
     }
-    const releaseLink = releaseUrl
-        ? `<div style="margin-top:8px;"><a class="btn btn-primary btn-sm" href="${escapeAttr(releaseUrl)}" target="_blank" rel="noopener noreferrer">Abrir Release v${escapeAttr(res?.latest_version || '')} no GitHub</a></div>`
+
+    let othersHtml = '';
+    if (others.length > 0 && !isServerMode) {
+        const otherBtns = others.map(a => {
+            if (isDesktopMode) {
+                return `<button type="button" class="btn btn-secondary btn-sm" data-dl-installer="${escapeAttr(a.name)}">${escapeAttr(platformLabel(a.platform))}: ${escapeAttr(a.name)}${formatMb(a.size)}</button>`;
+            }
+            return `<button type="button" class="btn btn-secondary btn-sm" data-open-url="${escapeAttr(a.download_url)}">${escapeAttr(platformLabel(a.platform))}: ${escapeAttr(a.name)}${formatMb(a.size)}</button>`;
+        }).join('');
+        othersHtml = `
+            <details style="margin-top:10px;">
+                <summary style="cursor:pointer; font-size:12px; color:var(--text3); user-select:none;">Ver outros formatos e sistemas (${others.length})</summary>
+                <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">${otherBtns}</div>
+            </details>
+        `;
+    }
+
+    const releaseBtn = releaseUrl
+        ? `<div style="margin-top:10px;"><button type="button" class="btn btn-ghost btn-sm" data-open-url="${escapeAttr(releaseUrl)}">Abrir Release v${escapeAttr(res?.latest_version || '')} no GitHub ↗</button></div>`
         : '';
 
     assetsBox.style.display = 'block';
-    assetsBox.innerHTML = `
-        <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px;">Instaladores oficiais da release</div>
-        <div style="font-size:12px; color:var(--text2); line-height:1.45;">
-            Neste ambiente (App Desktop Tauri ou Docker), a atualização direta de código-fonte é desabilitada por segurança. Baixe o instalador oficial abaixo ou atualize a imagem do container:
-        </div>
-        ${linksHtml}
-        ${releaseLink}
-    `;
+    assetsBox.innerHTML = `${primarySection}${othersHtml}${releaseBtn}`;
+
+    const btnAuto = document.getElementById('btn-tauri-auto-update');
+    if (btnAuto) {
+        btnAuto.addEventListener('click', () => installTauriSignedUpdate());
+    }
+    assetsBox.querySelectorAll('[data-dl-installer]').forEach(el => {
+        el.addEventListener('click', () => downloadOfficialInstaller(el.dataset.dlInstaller));
+    });
+    assetsBox.querySelectorAll('[data-open-url]').forEach(el => {
+        el.addEventListener('click', () => openReleaseUrl(el.dataset.openUrl));
+    });
 }
 
 function showDownloadActions() {
@@ -96,7 +363,15 @@ async function pollUpdateTask() {
         setText('update-progress-text', res.message || 'Processando atualização...');
         setTaskProgress(pct, res.message || 'Processando atualização...', 'Baixando Atualização');
 
-        if (res.status === 'completed' && res.restart_required) {
+        if (res.status === 'completed' && res.phase === 'installer_ready') {
+            stopUpdatePoll();
+            state.updateTask = null;
+            setProgress(100);
+            setText('update-progress-text', res.message || 'Instalador baixado com sucesso!');
+            setText('update-status-text', `Instalador oficial v${res.version || ''} pronto em ${res.saved_dir || 'Downloads'}.`);
+            completeTaskToast('Instalador Baixado', `${res.filename || 'Instalador'} salvo em Downloads!`, 5500);
+            renderInstallerCompletedBox(res);
+        } else if (res.status === 'completed' && res.restart_required) {
             stopUpdatePoll();
             state.updateReady = true;
             setProgress(100);
@@ -173,7 +448,10 @@ export async function checkUpdates() {
         if (statusText) statusText.innerText = 'Consultando a última versão publicada no GitHub...';
         resetUpdateUi();
         
-        const res = await api('/system/check-update');
+        const [res, desktopCaps] = await Promise.all([
+            api('/system/check-update'),
+            detectDesktopCapabilities(),
+        ]);
         state.updateInfo = res;
 
         if (installedVersion && res.current_version) {
@@ -186,9 +464,11 @@ export async function checkUpdates() {
             }
             if (res.self_update_allowed === false) {
                 resetUpdateUi();
-                renderReleaseAssetsFallback(res);
+                renderReleaseAssetsFallback(res, desktopCaps);
                 if (statusText) {
-                    statusText.innerText = `Nova versão disponível: v${res.latest_version}. Baixe o instalador oficial da release abaixo.`;
+                    statusText.innerText = desktopCaps?.signed_updater
+                        ? `Nova versão disponível: v${res.latest_version}. Clique em "Atualizar Aplicativo Agora" para atualizar automaticamente.`
+                        : `Nova versão disponível: v${res.latest_version}. Use o botão abaixo para baixar o instalador oficial com acompanhamento de progresso.`;
                 }
             } else {
                 showDownloadActions();
