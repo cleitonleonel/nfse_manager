@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from app.core.config import get_catalogs_dir, get_cors_origins, is_docs_enabled  # noqa: E402
+from app.core.security import audit_secret_configuration  # noqa: E402
 from app.database import engine  # noqa: E402
 from app.models import init_db  # noqa: E402
 from pynfse.adn import set_catalogs_dir  # noqa: E402
@@ -48,6 +49,14 @@ set_catalogs_dir(get_catalogs_dir(), reload=False)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    sec_audit = audit_secret_configuration()
+    if not sec_audit["ok"]:
+        for err in sec_audit["errors"]:
+            logger.error("CONFIGURAÇÃO DE SEGURANÇA INVÁLIDA: %s", err)
+        logger.error(
+            "O login ficará indisponível (HTTP 503) até definir JWT_SECRET_KEY e NFSE_ENCRYPTION_KEY fortes no .env. "
+            "Execute `python manage.py generate-keys` para gerar novas chaves seguras."
+        )
     SchedulerService.start()
     try:
         yield

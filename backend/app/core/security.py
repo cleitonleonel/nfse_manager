@@ -44,12 +44,17 @@ _WEAK_SECRET_FRAGMENTS = (
     "nfse-manager-default",
     "changeme",
     "troque-esta-chave",
+    "coloque_aqui",
     "replace-me",
     "example-secret",
 )
 _SECRET_FILE_LOCK = threading.Lock()
 _SECRET_FILE_CACHE: Dict[str, Dict[str, str]] = {}
 _WARNED_DERIVED_JWT = False
+
+
+class SecretConfigurationError(RuntimeError):
+    """Indica chave criptográfica ou JWT ausente/fraca em modo servidor."""
 
 
 def _is_weak_secret(raw: str) -> bool:
@@ -137,15 +142,15 @@ def _get_fernet_key() -> bytes:
     raw_key = (os.getenv("NFSE_ENCRYPTION_KEY") or os.getenv("SECRET_KEY") or "").strip()
     if raw_key:
         if _is_strict_secret_mode() and _is_weak_secret(raw_key):
-            raise RuntimeError(
+            raise SecretConfigurationError(
                 "NFSE_ENCRYPTION_KEY é fraca ou usa valor de exemplo. "
                 "Defina uma chave forte (>= 16 caracteres aleatórios) no .env do servidor."
             )
     else:
         if _is_strict_secret_mode():
-            raise RuntimeError(
+            raise SecretConfigurationError(
                 "NFSE_ENCRYPTION_KEY não definida em modo servidor. "
-                "Gere uma chave segura (`python -c \"import secrets; print(secrets.token_urlsafe(48))\"`) e configure no .env."
+                "Gere uma chave segura (`python manage.py generate-keys`) e configure no .env."
             )
         raw_key = _load_or_create_local_secret_bundle()["encryption_key"]
 
@@ -156,6 +161,27 @@ def _get_fernet_key() -> bytes:
 def _get_fernet() -> Fernet:
     """Retorna a instância configurada do Fernet."""
     return Fernet(_get_fernet_key())
+
+
+def _get_legacy_fernet() -> Optional[Fernet]:
+    """Retorna uma instância Fernet derivada de `NFSE_LEGACY_ENCRYPTION_KEY` apenas para leitura/migração."""
+    legacy_raw = (os.getenv("NFSE_LEGACY_ENCRYPTION_KEY") or "").strip()
+    if not legacy_raw:
+        return None
+    derived_32bytes = hashlib.sha256(legacy_raw.encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(derived_32bytes))
+
+
+def audit_secret_configuration() -> Dict[str, Any]:
+    """Valida as chaves `NFSE_ENCRYPTION_KEY` e `JWT_SECRET_KEY` no startup sem expor seus valores."""
+    strict = _is_strict_secret_mode()
+    errors: list[str] = []
+    for label, fn in (("NFSE_ENCRYPTION_KEY", _get_fernet_key), ("JWT_SECRET_KEY", _get_jwt_secret)):
+        try:
+            fn()
+        except SecretConfigurationError as exc:
+            errors.append(f"{label}: {exc}")
+    return {"ok": len(errors) == 0, "strict_mode": strict, "errors": errors}
 
 
 def is_encrypted(val: Optional[str]) -> bool:
@@ -204,6 +230,12 @@ def decrypt_secret(ciphertext: Optional[str]) -> Optional[str]:
         decrypted_bytes = _get_fernet().decrypt(raw_token.encode("utf-8"))
         return decrypted_bytes.decode("utf-8")
     except InvalidToken:
+        legacy_fernet = _get_legacy_fernet()
+        if legacy_fernet is not None:
+            try:
+                return legacy_fernet.decrypt(raw_token.encode("utf-8")).decode("utf-8")
+            except InvalidToken:
+                pass
         logger.error("Token de credencial inválido ou chave de criptografia incorreta.")
         return ""
     except Exception as exc:
@@ -242,6 +274,12 @@ def decrypt_pfx_bytes(raw: bytes) -> bytes:
     try:
         return _get_fernet().decrypt(token)
     except InvalidToken as exc:
+        legacy_fernet = _get_legacy_fernet()
+        if legacy_fernet is not None:
+            try:
+                return legacy_fernet.decrypt(token)
+            except InvalidToken:
+                pass
         raise RuntimeError(
             "Não foi possível decifrar o certificado digital A1 em repouso (NFSE_ENCRYPTION_KEY divergente ou arquivo corrompido)."
         ) from exc
@@ -380,7 +418,7 @@ def _get_jwt_secret() -> bytes:
     jwt_env = (os.getenv("JWT_SECRET_KEY") or os.getenv("NFSE_JWT_SECRET") or "").strip()
     if jwt_env:
         if _is_strict_secret_mode() and _is_weak_secret(jwt_env):
-            raise RuntimeError(
+            raise SecretConfigurationError(
                 "JWT_SECRET_KEY é fraca ou usa valor de exemplo. "
                 "Defina uma chave forte (>= 16 caracteres aleatórios) no .env do servidor."
             )
@@ -389,7 +427,7 @@ def _get_jwt_secret() -> bytes:
     enc_env = (os.getenv("NFSE_ENCRYPTION_KEY") or os.getenv("SECRET_KEY") or "").strip()
     if enc_env:
         if _is_strict_secret_mode() and _is_weak_secret(enc_env):
-            raise RuntimeError(
+            raise SecretConfigurationError(
                 "JWT_SECRET_KEY não definida e NFSE_ENCRYPTION_KEY é fraca. Defina chaves fortes no .env."
             )
         if not _WARNED_DERIVED_JWT:
@@ -401,7 +439,7 @@ def _get_jwt_secret() -> bytes:
         return hmac.new(enc_env.encode("utf-8"), b"nfse-manager-jwt-hs256-v1", hashlib.sha256).digest()
 
     if _is_strict_secret_mode():
-        raise RuntimeError(
+        raise SecretConfigurationError(
             "JWT_SECRET_KEY não definida em modo servidor. "
             "Configure JWT_SECRET_KEY e NFSE_ENCRYPTION_KEY fortes no .env."
         )

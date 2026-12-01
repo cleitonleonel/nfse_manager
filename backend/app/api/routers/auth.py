@@ -7,6 +7,7 @@ O primeiro administrador é criado via CLI estilo Django:
 from __future__ import annotations
 
 import datetime
+import logging
 import os
 from typing import List, Optional
 
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.api.permissions import sync_user_clients
 from app.core.config import allow_public_register, get_min_password_length
 from app.core.security import (
+    SecretConfigurationError,
     auth_rate_limiter,
     create_access_token,
     hash_password,
@@ -37,8 +39,14 @@ from app.schemas import (
 from app.services.audit_service import AuditService, get_client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 AUTH_COOKIE_NAME = "nfse_session"
 _SAFE_HTTP_METHODS = {"GET", "HEAD", "OPTIONS"}
+_SECRET_CONFIG_HTTP_DETAIL = (
+    "Configuração de segurança pendente no servidor: defina chaves fortes em "
+    "JWT_SECRET_KEY e NFSE_ENCRYPTION_KEY no arquivo .env (sem valores de exemplo) "
+    "e reinicie o backend. Use `python manage.py generate-keys` para gerar as chaves."
+)
 
 
 def _is_cookie_secure(request: Request) -> bool:
@@ -272,6 +280,12 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         )
         raise HTTPException(status_code=401, detail="Credenciais inválidas.")
 
+    try:
+        token = _issue_user_token(user, expires_minutes=1440)
+    except SecretConfigurationError as exc:
+        logger.error("Falha de configuração de segurança ao assinar token no login: %s", exc)
+        raise HTTPException(status_code=503, detail=_SECRET_CONFIG_HTTP_DETAIL) from exc
+
     auth_rate_limiter.clear(rl_pair_key)
     user.last_login_at = datetime.datetime.now(datetime.UTC)
     db.add(user)
@@ -290,7 +304,6 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     db.commit()
     user = db.query(User).options(selectinload(User.client_links)).filter(User.id == user.id).first()
 
-    token = _issue_user_token(user, expires_minutes=1440)
     _set_auth_cookie(response, request, token, max_age=86400)
     return TokenResponse(
         access_token=token,
@@ -356,6 +369,13 @@ def register_user(payload: UserRegister, request: Request, response: Response, d
     )
     db.add(new_user)
     db.flush()
+    try:
+        token = _issue_user_token(new_user, expires_minutes=1440)
+    except SecretConfigurationError as exc:
+        db.rollback()
+        logger.error("Falha de configuração de segurança ao assinar token no cadastro: %s", exc)
+        raise HTTPException(status_code=503, detail=_SECRET_CONFIG_HTTP_DETAIL) from exc
+
     AuditService.record(
         db,
         action="auth.register",
@@ -372,7 +392,6 @@ def register_user(payload: UserRegister, request: Request, response: Response, d
     auth_rate_limiter.record(rl_reg_key, window_seconds=window_seconds)
     new_user = db.query(User).options(selectinload(User.client_links)).filter(User.id == new_user.id).first()
 
-    token = _issue_user_token(new_user, expires_minutes=1440)
     _set_auth_cookie(response, request, token, max_age=86400)
     return TokenResponse(
         access_token=token,
@@ -456,6 +475,13 @@ def change_password(
 
     current_user.password_hash = hash_password(payload.new_password)
     current_user.token_version = int(getattr(current_user, "token_version", None) or 1) + 1
+    try:
+        new_token = _issue_user_token(current_user, expires_minutes=1440)
+    except SecretConfigurationError as exc:
+        db.rollback()
+        logger.error("Falha de configuração de segurança ao reemitir token na troca de senha: %s", exc)
+        raise HTTPException(status_code=503, detail=_SECRET_CONFIG_HTTP_DETAIL) from exc
+
     db.add(current_user)
     AuditService.record(
         db,
@@ -470,7 +496,6 @@ def change_password(
         commit=False,
     )
     db.commit()
-    new_token = _issue_user_token(current_user, expires_minutes=1440)
     _set_auth_cookie(response, request, new_token, max_age=86400)
     return {
         "message": "Senha alterada com sucesso.",

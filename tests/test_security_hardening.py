@@ -599,3 +599,93 @@ def test_frontend_is_100_percent_offline_and_macos_dmg_asset_supported():
     )
     platforms = {item["platform"] for item in extracted}
     assert platforms == {"windows", "linux", "macos"}
+
+
+def test_login_and_register_return_503_on_weak_server_secrets_without_committing(monkeypatch):
+    from app.core.security import audit_secret_configuration, hash_password
+
+    _reset_users_and_clients()
+    db = SessionLocal()
+    try:
+        admin = User(
+            username="sec_cfg_admin",
+            email="sec_cfg_admin@example.com",
+            password_hash=hash_password("SenhaForte#2026"),
+            role="admin",
+            is_active=1,
+            token_version=1,
+        )
+        db.add(admin)
+        db.commit()
+    finally:
+        db.close()
+
+    # Simula servidor atualizado que ainda possui chaves antigas/placeholder no .env
+    monkeypatch.setenv("NFSE_DEPLOYMENT_MODE", "server")
+    monkeypatch.setenv("NFSE_STRICT_SECRETS", "1")
+    monkeypatch.setenv("NFSE_ENCRYPTION_KEY", "nfse_manager_legacy_change_in_production_key_00001")
+    monkeypatch.setenv("JWT_SECRET_KEY", "coloque_aqui_uma_chave_secreta_jwt_forte")
+
+    audit = audit_secret_configuration()
+    assert audit["ok"] is False
+    assert len(audit["errors"]) == 2
+
+    # 1. Login com senha correta NÃO deve retornar 500 Internal Server Error, mas 503 acionável
+    r_login = client.post("/api/auth/login", json={"username": "sec_cfg_admin", "password": "SenhaForte#2026"})
+    assert r_login.status_code == 503
+    assert "JWT_SECRET_KEY" in r_login.json()["detail"]
+
+    # Confirma que não gravou last_login_at nem audit auth.login success
+    db = SessionLocal()
+    try:
+        refreshed = db.query(User).filter(User.username == "sec_cfg_admin").first()
+        assert refreshed.last_login_at is None
+    finally:
+        db.close()
+
+    # 2. Register também retorna 503 e faz rollback sem criar usuário órfão
+    monkeypatch.setenv("NFSE_ALLOW_PUBLIC_REGISTER", "1")
+    r_reg = client.post(
+        "/api/auth/register",
+        json={"username": "orphan_reg", "password": "SenhaForte#2026", "email": "orphan@example.com"},
+    )
+    assert r_reg.status_code == 503
+    db = SessionLocal()
+    try:
+        assert db.query(User).filter(User.username == "orphan_reg").first() is None
+    finally:
+        db.close()
+
+
+def test_legacy_encryption_key_fallback_allows_zero_downtime_rotation(monkeypatch, tmp_path: Path):
+    from app.core.security import (
+        decrypt_pfx_bytes,
+        decrypt_secret,
+        encrypt_pfx_bytes,
+        encrypt_secret,
+    )
+
+    old_key = "chave_antiga_forte_antes_da_rotacao_2025_xyz"
+    new_key = "chave_nova_super_forte_pos_rotacao_2026_abc99"
+
+    # Cifra com a chave antiga
+    monkeypatch.setenv("NFSE_ENCRYPTION_KEY", old_key)
+    monkeypatch.delenv("NFSE_LEGACY_ENCRYPTION_KEY", raising=False)
+    old_secret_enc = encrypt_secret("MinhaSenhaCertA1#2025")
+    old_pfx_enc = encrypt_pfx_bytes(b"PKCS12_BYTES_ANTIGO")
+
+    # Troca para a nova chave mantendo a antiga apenas em NFSE_LEGACY_ENCRYPTION_KEY
+    monkeypatch.setenv("NFSE_ENCRYPTION_KEY", new_key)
+    monkeypatch.setenv("NFSE_LEGACY_ENCRYPTION_KEY", old_key)
+
+    # Leitura de dados antigos continua funcionando sem perda
+    assert decrypt_secret(old_secret_enc) == "MinhaSenhaCertA1#2025"
+    assert decrypt_pfx_bytes(old_pfx_enc) == b"PKCS12_BYTES_ANTIGO"
+
+    # Novas escritas usam exclusivamente a nova chave (legíveis mesmo após remover NFSE_LEGACY_ENCRYPTION_KEY)
+    new_secret_enc = encrypt_secret("MinhaSenhaCertA1#2026")
+    new_pfx_enc = encrypt_pfx_bytes(b"PKCS12_BYTES_NOVO")
+    monkeypatch.delenv("NFSE_LEGACY_ENCRYPTION_KEY", raising=False)
+    assert decrypt_secret(new_secret_enc) == "MinhaSenhaCertA1#2026"
+    assert decrypt_pfx_bytes(new_pfx_enc) == b"PKCS12_BYTES_NOVO"
+

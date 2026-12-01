@@ -31,7 +31,8 @@ cp .env.example .env
 | `DATABASE_URL` | `postgresql+psycopg2://...` | URI de conexão SQLAlchemy |
 | `BACKEND_PORT` | `8000` (`127.0.0.1`) | Porta HTTP do Backend FastAPI |
 | `FRONTEND_PORT` | `3000` | Porta HTTP do Frontend Nginx |
-| `NFSE_ENCRYPTION_KEY` | **Obrigatória** em modo `server` (gerada por instalação no Desktop/local) | Chave simétrica para criptografia em repouso das senhas e arquivos `.pfx` (AES/Fernet) |
+| `NFSE_ENCRYPTION_KEY` | **Obrigatória** em modo `server` (gerada por instalação no Desktop/local) | Chave simétrica para criptografia em repouso das senhas e arquivos `.pfx` (AES/Fernet) — gere com `python manage.py generate-keys` |
+| `NFSE_LEGACY_ENCRYPTION_KEY` | Vazio | Chave anterior usada apenas para leitura durante a rotação sem perda de dados (`python manage.py rotate-keys`) |
 | `JWT_SECRET_KEY` | **Obrigatória** no Docker (separada por domínio da chave do banco) | Chave secreta para assinatura de tokens JWT (`HS256`) dos operadores |
 | `NFSE_ENCRYPT_PFX_AT_REST` | `1` | Cifra os arquivos `.pfx` em repouso (envelope Fernet + `chmod 0600`) |
 | `NFSE_CORS_ORIGINS` | Origens locais + Tauri | Lista de origens CORS permitidas separadas por vírgula (sem wildcard `*`) |
@@ -54,7 +55,7 @@ cp .env.example .env
 | `SUPPORT_TELEGRAM_BOT_TOKEN` | Vazio | Token do bot Telegram (`@BotFather`) para encaminhar mensagens de suporte |
 | `SUPPORT_TELEGRAM_CHAT_ID` | `@cleitonLC` | `chat_id` numérico (para DM privada após `/start`) ou canal/grupo de destino no Telegram |
 
-> 🔒 **Dica de Segurança:** Em produção, gere uma chave criptográfica forte para `NFSE_ENCRYPTION_KEY` (por exemplo: `python -c "import secrets; print(secrets.token_hex(32))"`). Em ambientes multiusuário (escritórios contábeis), configure `NFSE_ALLOW_PUBLIC_REGISTER=0`, `NFSE_ALLOW_OPERATOR_CREATE_CLIENT=0` e `DB_FALLBACK_SQLITE=0` após criar o administrador inicial, gerenciando os operadores e seus vínculos de empresas em **Equipe** (visível para administradores).
+> 🔒 **Dica de Segurança e Upgrade sem Perda de Dados:** Em produção, gere chaves criptográficas fortes executando `python manage.py generate-keys` e configure `NFSE_ENCRYPTION_KEY` e `JWT_SECRET_KEY` no `.env` (valores de exemplo contendo `change_in_production` ou `coloque_aqui` são rejeitados em modo servidor com HTTP `503`). Se você estiver atualizando um servidor já existente que possuía senhas/certificados cifrados com uma chave antiga, informe a chave antiga em `NFSE_LEGACY_ENCRYPTION_KEY`, defina a nova chave forte em `NFSE_ENCRYPTION_KEY`, rode `python manage.py rotate-keys` e depois remova `NFSE_LEGACY_ENCRYPTION_KEY`. Em ambientes multiusuário (escritórios contábeis), mantenha `NFSE_ALLOW_PUBLIC_REGISTER=0`, `NFSE_ALLOW_OPERATOR_CREATE_CLIENT=0` e `DB_FALLBACK_SQLITE=0` após criar o administrador inicial.
 
 ---
 

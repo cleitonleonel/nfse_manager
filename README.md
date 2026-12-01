@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Emissor, Cofre Fiscal e Gestão Multi-CNPJ de NFS-e Nacional (Padrão ADN v1.01 + Reforma Tributária IBS/CBS)</strong><br/>
-  <i>Feito para contadores, escritórios contábeis e prestadores de serviço — gratuito, open-source, pronto para Desktop (Windows/Linux), Web/Docker e Agentes de IA (MCP).</i>
+  <i>Feito para contadores, escritórios contábeis e prestadores de serviço — gratuito, open-source, pronto para Desktop (Windows, Linux e macOS), Web/Docker e Agentes de IA (MCP).</i>
 </p>
 
 <p align="center">
@@ -17,6 +17,9 @@
   </a>
   <a href="https://github.com/cleitonleonel/nfse_manager/releases/latest">
     <img src="https://img.shields.io/badge/Download-Linux%20(.AppImage%20%2F%20.deb)-047857?style=for-the-badge&logo=linux&logoColor=white" alt="Download Linux">
+  </a>
+  <a href="https://github.com/cleitonleonel/nfse_manager/releases/latest">
+    <img src="https://img.shields.io/badge/Download-macOS%20(.dmg)-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS">
   </a>
   <a href="https://nfse-manager.isolutionstech.com.br/">
     <img src="https://img.shields.io/badge/Demo%20Online-Testar%20Agora-7c3aed?style=for-the-badge" alt="Demo Online">
@@ -35,7 +38,7 @@
 
 ## ⚡ Comece em 3 Passos (Escritório ou Uso Local)
 
-1. **Baixe o Instalador Oficial** em [Releases do GitHub](https://github.com/cleitonleonel/nfse_manager/releases/latest) (`.exe`/`.msi` para Windows ou `.AppImage`/`.deb` para Linux) — ou suba em servidor compartilhado com `docker compose up -d --build`.
+1. **Baixe o Instalador Oficial** em [Releases do GitHub](https://github.com/cleitonleonel/nfse_manager/releases/latest) (`.exe`/`.msi` para Windows, `.AppImage`/`.deb` para Linux ou `.dmg` para macOS) — ou suba em servidor compartilhado com `docker compose up -d --build`.
 2. **Cadastre sua Empresa + Certificado A1 (`.pfx`)** em **Clientes** (com consulta automática de CNPJ alfanumérico/CEP, SMTP personalizado e alertas preventivos de vencimento do A1).
 3. **Emita, Sincronize e Feche o Mês**: emita DPS individual ou em **Lote Recorrente de 1 Clique**, acompanhe o **Dashboard (Emissão vs. Competência + Comparativo Anual YoY + Modo Privacidade)** e exporte a **Conferência Mensal em PDF, Excel ou CSV**.
 
@@ -228,8 +231,8 @@ nfse_manager/
 │   └── views/                           # Views HTML carregadas dinamicamente (dashboard, clients, invoices, emission, users, help, about)
 ├── 🖥️ ui/                               # Shell Desktop Nativo (Tauri / Rust) + Suporte WTS
 │   ├── dev.sh                           # Inicia servidor Python + janela Tauri em modo dev
-│   ├── build_sidecar.sh / .ps1          # Empacota o backend como binário sidecar via PyInstaller (Linux/Windows)
-│   ├── release.sh / .ps1                # Gera pacotes instaláveis (.deb, .AppImage, .msi, .exe)
+│   ├── build_sidecar.sh / .ps1          # Empacota o backend como binário sidecar via PyInstaller (Linux/macOS/Windows)
+│   ├── release.sh / .ps1                # Gera pacotes instaláveis (.deb, .AppImage, .dmg, .msi, .exe)
 │   └── src-tauri/                       # Código Rust e configurações do Tauri
 ├── 📚 docs/                             # Documentação técnica e especificações (MkDocs Material)
 │   ├── index.md
@@ -288,7 +291,8 @@ cp .env.example .env
 | `DB_FALLBACK_SQLITE` | `1` (`true`) | Faz fallback automático para SQLite local (`backend/nfse.db`) quando executado fora do Docker e sem PostgreSQL ativo |
 | `BACKEND_PORT` | `8000` (`127.0.0.1`) | Porta HTTP exposta em loopback pelo container do Backend |
 | `FRONTEND_PORT` | `3000` | Porta HTTP exposta pelo container Nginx do Frontend |
-| `NFSE_ENCRYPTION_KEY` | **Obrigatória** em modo `server` (gerada por instalação no Desktop/local) | Chave mestra (Fernet/AES) para criptografia em repouso de senhas e certificados `.pfx` |
+| `NFSE_ENCRYPTION_KEY` | **Obrigatória** em modo `server` (gerada por instalação no Desktop/local) | Chave mestra (Fernet/AES) para criptografia em repouso de senhas e certificados `.pfx` (gere com `python manage.py generate-keys`) |
+| `NFSE_LEGACY_ENCRYPTION_KEY` | Vazio | Chave anterior usada apenas para leitura durante rotação sem perda de dados (`python manage.py rotate-keys`) |
 | `JWT_SECRET_KEY` | **Obrigatória** no Docker (separada da chave do banco) | Chave secreta para assinatura de tokens JWT (`HS256`) com revogação (`token_version`) |
 | `NFSE_ENCRYPT_PFX_AT_REST` | `1` | Cifra arquivos `.pfx` no disco com envelope Fernet + `chmod 0600` e decifra apenas em memória/tmpfs |
 | `NFSE_CORS_ORIGINS` | Origens locais + Tauri | Origens CORS permitidas (sem wildcard `*`) |
@@ -615,20 +619,20 @@ poetry run python scripts/sync_version.py
 ```
 
 No GitHub Actions:
-- [`.github/workflows/ci.yml`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/.github/workflows/ci.yml): executa em todo `push`/`pull_request` na branch principal (`permissions: contents: read`, sem criar tags) validando `poetry.lock`, `ruff`, `node --check`, boot do backend, `pytest` em SQLite limpo + PostgreSQL 16 e `mkdocs build --strict`.
-- [`.github/workflows/auto-release.yml`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/.github/workflows/auto-release.yml): executa em `push` para `main`/`master` (ou PR com label `release` / `workflow_dispatch`), sobe `postgres:16-alpine`, executa `ruff` e `pytest`, lê `app.version.VERSION` e, caso a tag `vX.Y.Z` ainda não exista, cria a tag/release e aciona os instaladores desktop automaticamente.
-- [`.github/workflows/desktop-installers.yml`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/.github/workflows/desktop-installers.yml): compila em matriz **Linux (`.deb` / `.AppImage`)** e **Windows (`.msi` / `.exe`)** ao publicar tag `v*` ou sob demanda (`workflow_dispatch`).
+- [`.github/workflows/ci.yml`](.github/workflows/ci.yml): executa em todo `push`/`pull_request` na branch principal (`permissions: contents: read`, sem criar tags) validando `poetry.lock`, `ruff`, `node --check`, auditoria AppSec (`scripts/security_audit.py`), boot do backend, `pytest` em SQLite limpo + PostgreSQL 16 e `mkdocs build --strict`.
+- [`.github/workflows/auto-release.yml`](.github/workflows/auto-release.yml): executa em `push` para `main`/`master` (ou PR com label `release` / `workflow_dispatch`), sobe `postgres:16-alpine`, executa `ruff` e `pytest`, lê `app.version.VERSION` e, caso a tag `vX.Y.Z` ainda não exista, cria a tag/release e aciona os instaladores desktop automaticamente.
+- [`.github/workflows/desktop-installers.yml`](.github/workflows/desktop-installers.yml): compila em matriz **Linux (`.deb` / `.AppImage`)**, **Windows (`.msi` / `.exe`)** e **macOS (`.dmg`)** ao publicar tag `v*` ou sob demanda (`workflow_dispatch`).
 
 ---
 
 ## 📚 Documentação Técnica Detalhada
 
-Consulte também na pasta [`docs/`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/docs):
+Consulte também na pasta [`docs/`](docs):
 
-- **[`docs/mcp.md`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/docs/mcp.md)**: guia completo do Servidor MCP oficial (`stdio` / `streamable-http`, variáveis de ambiente, travas de segurança e exemplos de configuração).
-- **[`docs/arquitetura-e-uso.md`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/docs/arquitetura-e-uso.md)**: detalhamento profundo da arquitetura, fluxos de sequência, regras de cálculo da Reforma Tributária (NT 1.101), estrutura dos containers Docker e guia de extensão de novos routers.
-- **[`ui/README.md`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/ui/README.md)**: guia específico do empacotamento desktop com Tauri e PyInstaller.
-- **[`docs/nt008.pdf`](file:///home/cleiton/PyJobs/MeusProjetos/nfse_manager/docs/nt008.pdf)**: Nota Técnica de referência da NFS-e Nacional.
+- **[`docs/mcp.md`](docs/mcp.md)**: guia completo do Servidor MCP oficial (`stdio` / `streamable-http`, variáveis de ambiente, travas de segurança e exemplos de configuração).
+- **[`docs/arquitetura-e-uso.md`](docs/arquitetura-e-uso.md)**: detalhamento profundo da arquitetura, fluxos de sequência, regras de cálculo da Reforma Tributária (NT 1.101), estrutura dos containers Docker e guia de extensão de novos routers.
+- **[`ui/README.md`](ui/README.md)**: guia específico do empacotamento desktop com Tauri e PyInstaller.
+- **[`docs/nt008.pdf`](docs/nt008.pdf)**: Nota Técnica de referência da NFS-e Nacional.
 
 ---
 
