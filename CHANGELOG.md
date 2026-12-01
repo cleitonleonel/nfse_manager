@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.4.1 (2026-12-01)
+
+Comparativo a partir de `v0.4.0`.
+
+### Destaques
+
+Configuração de SMTP padrão do escritório pela interface exclusiva do app Desktop Tauri (com presets Gmail/Outlook/Zoho/Locaweb/Hostinger, teste de conexão e senha cifrada AES/Fernet) e propagação de secrets (secrets: inherit) para assinatura do Tauri Updater no CI
+
+### Novas Funcionalidades
+
+- `07ede7d` feat: adiciona configuração de SMTP padrão pela interface exclusiva do app Desktop Tauri (cleiton)
+
+### Infraestrutura, Build e CI/CD
+
+- `719d31a` ci: propaga secrets para desktop-installers com secrets: inherit no auto-release (cleiton)
+
+### Resumo por Camada
+
+- **CI/CD & Automação**: 1 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 8 arquivo(s)
+- **Documentação**: 2 arquivo(s)
+- **Frontend SPA**: 4 arquivo(s)
+- **Testes Automatizados**: 1 arquivo(s)
+
 ## v0.4.0 (2026-12-01)
 
 Comparativo a partir de `v0.3.1`.

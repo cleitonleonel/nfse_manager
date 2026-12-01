@@ -2,6 +2,46 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.4.1  (Data: 2026-12-01 14:05:50)
+Base anterior: v0.4.0 (tag: v0.4.0)
+Commits incluidos: 2 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Configuração de SMTP padrão do escritório pela interface exclusiva do app Desktop Tauri (com presets Gmail/Outlook/Zoho/Locaweb/Hostinger, teste de conexão e senha cifrada AES/Fernet) e propagação de secrets (secrets: inherit) para assinatura do Tauri Updater no CI
+
+Resumo git (v0.4.0..HEAD): 16 files changed, 919 insertions(+), 20 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Novas Funcionalidades (1):
+      - [07ede7d] (2026-12-01) feat: adiciona configuração de SMTP padrão pela interface exclusiva do app Desktop Tauri — cleiton
+  * Infraestrutura, Build e CI/CD (1):
+      - [719d31a] (2026-12-01) ci: propaga secrets para desktop-installers com secrets: inherit no auto-release — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [CI/CD & Automação] (1 arquivos)
+      M          .github/workflows/auto-release.yml
+  [Backend (API, Serviços & Banco)] (8 arquivos)
+      M          backend/app/api/routers/clients.py
+      M          backend/app/api/routers/system.py
+      M          backend/app/core/config.py
+      M          backend/app/models.py
+      M          backend/app/schemas.py
+      M          backend/app/services/backup_service.py
+      M          backend/app/services/email_service.py
+      A          backend/migrations/versions/0007_add_system_settings.py
+  [Documentação] (2 arquivos)
+      M          docs/api-referencia.md
+      M          docs/desktop-tauri.md
+  [Frontend SPA] (4 arquivos)
+      M          frontend/js/main.js
+      M          frontend/js/pages/about.js
+      M          frontend/js/pages/clients.js
+      M          frontend/views/about.html
+  [Testes Automatizados] (1 arquivos)
+      A          tests/test_desktop_smtp_default.py
+
+================================================================================
 VERSAO v0.4.0  (Data: 2026-12-01 11:56:38)
 Base anterior: v0.3.1 (tag: v0.3.1)
 Commits incluidos: 1 | Arquivos pendentes no workspace: 0
