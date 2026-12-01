@@ -2,6 +2,79 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.4.0  (Data: 2026-12-01 11:56:38)
+Base anterior: v0.3.1 (tag: v0.3.1)
+Commits incluidos: 1 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Virada RFB V0074 (07/12/2026 - 417 NBS) com cruzamento Anexo VIII x Calculadora RFB, Dashboard Emissão vs. Competência + comparativo anual YoY + Modo Privacidade, Relatório Mensal em PDF, Visualizador embutido de DANFSe, Templates personalizáveis de E-mail, Lotes Recorrentes em 1 Clique (API/UI/MCP), Backup & Restauração 1-clique (.zip portátil) e infraestrutura de Tauri Updater assinado + fallback de instaladores
+
+Resumo git (v0.3.1..HEAD): 49 files changed, 4796 insertions(+), 459 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Novas Funcionalidades (1):
+      - [5ba8110] (2026-12-01) feat: adiciona virada RFB V0074 (07/12), dashboard YoY/PDF, DANFSe embutida, lotes recorrentes, backup 1-clique e Tauri updater — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [CI/CD & Automação] (1 arquivos)
+      M          .github/workflows/desktop-installers.yml
+  [Raiz & Configuração] (4 arquivos)
+      M          README.md
+      M          mcp_server/server.py
+      M          poetry.lock
+      M          pyproject.toml
+  [Backend (API, Serviços & Banco)] (14 arquivos)
+      M          backend/app/api/routers/analytics.py
+      M          backend/app/api/routers/catalogs.py
+      M          backend/app/api/routers/clients.py
+      A          backend/app/api/routers/recurring_batches.py
+      M          backend/app/api/routers/reports.py
+      M          backend/app/api/routers/system.py
+      M          backend/app/main.py
+      M          backend/app/models.py
+      M          backend/app/schemas.py
+      M          backend/app/services/adn_service.py
+      A          backend/app/services/backup_service.py
+      M          backend/app/services/batch_emission/validator.py
+      M          backend/app/services/email_service.py
+      A          backend/migrations/versions/0006_add_email_templates_and_recurring_batches.py
+  [Documentação] (7 arquivos)
+      M          docs/api-referencia.md
+      M          docs/banco-de-dados.md
+      M          docs/desktop-tauri.md
+      M          docs/index.md
+      M          docs/instalacao.md
+      M          docs/mcp.md
+      M          docs/reforma-tributaria-adn.md
+  [Frontend SPA] (15 arquivos)
+      M          frontend/css/components/buttons.css
+      M          frontend/css/components/modals.css
+      M          frontend/css/pages/dashboard.css
+      M          frontend/index.html
+      M          frontend/js/core/state.js
+      M          frontend/js/core/ui.js
+      M          frontend/js/main.js
+      M          frontend/js/pages/about.js
+      M          frontend/js/pages/clients.js
+      M          frontend/js/pages/dashboard.js
+      M          frontend/js/pages/emission.js
+      M          frontend/views/about.html
+      M          frontend/views/dashboard.html
+      M          frontend/views/emission.html
+      M          frontend/views/invoices.html
+  [Testes Automatizados] (4 arquivos)
+      M          tests/test_adn_emission_and_tax.py
+      A          tests/test_m2_dashboard_pdf.py
+      A          tests/test_m3_email_templates_and_recurring_batches.py
+      A          tests/test_m4_backup_and_update_assets.py
+  [Desktop Tauri & Empacotamento] (4 arquivos)
+      M          ui/src-tauri/Cargo.lock
+      M          ui/src-tauri/Cargo.toml
+      M          ui/src-tauri/src/main.rs
+      M          ui/src-tauri/tauri.conf.json
+
+================================================================================
 VERSAO v0.3.1  (Data: 2026-11-30 15:13:48)
 Base anterior: v0.3.0 (tag: v0.3.0)
 Commits incluidos: 5 | Arquivos pendentes no workspace: 0

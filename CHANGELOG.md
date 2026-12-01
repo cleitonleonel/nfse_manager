@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.4.0 (2026-12-01)
+
+Comparativo a partir de `v0.3.1`.
+
+### Destaques
+
+Virada RFB V0074 (07/12/2026 - 417 NBS) com cruzamento Anexo VIII x Calculadora RFB, Dashboard Emissão vs. Competência + comparativo anual YoY + Modo Privacidade, Relatório Mensal em PDF, Visualizador embutido de DANFSe, Templates personalizáveis de E-mail, Lotes Recorrentes em 1 Clique (API/UI/MCP), Backup & Restauração 1-clique (.zip portátil) e infraestrutura de Tauri Updater assinado + fallback de instaladores
+
+### Novas Funcionalidades
+
+- `5ba8110` feat: adiciona virada RFB V0074 (07/12), dashboard YoY/PDF, DANFSe embutida, lotes recorrentes, backup 1-clique e Tauri updater (cleiton)
+
+### Resumo por Camada
+
+- **CI/CD & Automação**: 1 arquivo(s)
+- **Raiz & Configuração**: 4 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 14 arquivo(s)
+- **Documentação**: 7 arquivo(s)
+- **Frontend SPA**: 15 arquivo(s)
+- **Testes Automatizados**: 4 arquivo(s)
+- **Desktop Tauri & Empacotamento**: 4 arquivo(s)
+
 ## v0.3.1 (2026-11-30)
 
 Comparativo a partir de `v0.3.0`.
