@@ -616,8 +616,87 @@ export function renderInvoiceFileButtons(invoice, emptyLabel = 'Pendente') {
 let activeDanfseBlobUrl = null;
 let activeDanfsePath = null;
 let lastDanfseTriggerEl = null;
+let activeDanfsePdfDoc = null;
+let activeDanfseScale = 1.0;
+let danfseRenderGeneration = 0;
+
+function clearDanfseCanvasState() {
+    danfseRenderGeneration += 1;
+    const container = document.getElementById('danfse-canvas-container');
+    if (container) {
+        container.innerHTML = '';
+        container.style.display = 'none';
+    }
+    const zoomControls = document.getElementById('danfse-zoom-controls');
+    if (zoomControls) zoomControls.style.display = 'none';
+    const pageInfo = document.getElementById('danfse-page-info');
+    if (pageInfo) {
+        pageInfo.style.display = 'none';
+        pageInfo.innerText = '';
+    }
+    if (activeDanfsePdfDoc) {
+        try { activeDanfsePdfDoc.destroy(); } catch (_) {}
+        activeDanfsePdfDoc = null;
+    }
+    activeDanfseScale = 1.0;
+}
+
+async function renderDanfsePdfPages() {
+    const pdfDoc = activeDanfsePdfDoc;
+    const container = document.getElementById('danfse-canvas-container');
+    const zoomLabel = document.getElementById('danfse-zoom-label');
+    if (!pdfDoc || !container) return;
+
+    const myGen = ++danfseRenderGeneration;
+    if (zoomLabel) {
+        zoomLabel.innerText = `${Math.round(activeDanfseScale * 100)}%`;
+    }
+    container.innerHTML = '';
+    container.style.display = 'flex';
+
+    const availWidth = Math.max(300, (container.clientWidth || 840) - 36);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+        if (myGen !== danfseRenderGeneration) return;
+        const page = await pdfDoc.getPage(pageNum);
+        if (myGen !== danfseRenderGeneration) return;
+
+        const baseViewport = page.getViewport({ scale: 1.0 });
+        const fitScale = Math.min(1.35, availWidth / baseViewport.width);
+        const cssScale = Math.max(0.4, fitScale * activeDanfseScale);
+        const viewport = page.getViewport({ scale: cssScale });
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'danfse-page-canvas';
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        container.appendChild(canvas);
+
+        const ctx = canvas.getContext('2d');
+        const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null;
+        await page.render({ canvasContext: ctx, viewport, transform }).promise;
+    }
+}
+
+export async function danfseZoom(delta) {
+    if (!activeDanfsePdfDoc) return;
+    if (delta === 0) {
+        activeDanfseScale = 1.0;
+    } else {
+        activeDanfseScale = Math.max(0.6, Math.min(2.4, Math.round((activeDanfseScale + delta) * 10) / 10));
+    }
+    try {
+        await renderDanfsePdfPages();
+    } catch (e) {
+        console.warn('Erro ao ajustar zoom da DANFSe:', e);
+    }
+}
 
 export function closeDanfseModal() {
+    clearDanfseCanvasState();
     const frame = document.getElementById('danfse-pdf-frame');
     if (frame) {
         frame.src = 'about:blank';
@@ -643,13 +722,16 @@ export async function viewDanfseModal(path, label = 'Visualizar DANFSe') {
     const frame = document.getElementById('danfse-pdf-frame');
     const btnDownload = document.getElementById('btn-danfse-download');
     const btnOpenTab = document.getElementById('btn-danfse-open-tab');
-    if (!modal || !frame) {
+    const zoomControls = document.getElementById('danfse-zoom-controls');
+    const pageInfo = document.getElementById('danfse-page-info');
+    if (!modal) {
         if (window.App?.triggerDownload) window.App.triggerDownload(path);
         return;
     }
 
     lastDanfseTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
+    clearDanfseCanvasState();
     if (activeDanfseBlobUrl) {
         URL.revokeObjectURL(activeDanfseBlobUrl);
         activeDanfseBlobUrl = null;
@@ -661,8 +743,10 @@ export async function viewDanfseModal(path, label = 'Visualizar DANFSe') {
         loadingEl.style.display = 'flex';
         loadingEl.innerText = 'Carregando DANFSe...';
     }
-    frame.style.display = 'none';
-    frame.src = 'about:blank';
+    if (frame) {
+        frame.style.display = 'none';
+        frame.src = 'about:blank';
+    }
 
     if (btnDownload) {
         btnDownload.onclick = () => {
@@ -715,10 +799,41 @@ export async function viewDanfseModal(path, label = 'Visualizar DANFSe') {
             return;
         }
         activeDanfseBlobUrl = blobUrl;
-        if (loadingEl) loadingEl.style.display = 'none';
-        frame.src = blobUrl;
-        frame.style.display = 'block';
         if (btnOpenTab) btnOpenTab.disabled = false;
+
+        // Renderiza via PDF.js em <canvas> (100% compatível com Tauri Linux WebKitGTK, Windows WebView2 e Web)
+        if (window.pdfjsLib) {
+            try {
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+                const pdfBytes = new Uint8Array(await pdfBlob.arrayBuffer());
+                const loadingTask = window.pdfjsLib.getDocument({ data: pdfBytes });
+                const pdfDoc = await loadingTask.promise;
+                if (activeDanfsePath !== path) {
+                    try { pdfDoc.destroy(); } catch (_) {}
+                    return;
+                }
+                activeDanfsePdfDoc = pdfDoc;
+                activeDanfseScale = 1.0;
+                if (pageInfo) {
+                    pageInfo.innerText = `${pdfDoc.numPages} pág.`;
+                    pageInfo.style.display = 'inline-flex';
+                }
+                if (zoomControls) zoomControls.style.display = 'inline-flex';
+                if (loadingEl) loadingEl.style.display = 'none';
+                await renderDanfsePdfPages();
+                return;
+            } catch (pdfErr) {
+                console.warn('PDF.js falhou, usando fallback iframe:', pdfErr);
+                clearDanfseCanvasState();
+            }
+        }
+
+        // Fallback secundário para iframe caso PDF.js esteja indisponível
+        if (loadingEl) loadingEl.style.display = 'none';
+        if (frame) {
+            frame.src = blobUrl;
+            frame.style.display = 'block';
+        }
     } catch (e) {
         if (loadingEl) {
             loadingEl.style.display = 'flex';

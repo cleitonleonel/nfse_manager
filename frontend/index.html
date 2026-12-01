@@ -450,14 +450,20 @@
   </div>
 </div>
 
-<!-- MODAL: VISUALIZADOR EMBUTIDO DE DANFSe (PDF) -->
+<!-- MODAL: VISUALIZADOR EMBUTIDO DE DANFSe (PDF.js + fallback iframe) -->
 <div class="modal-overlay" id="modal-danfse-viewer" role="dialog" aria-modal="true" aria-labelledby="danfse-modal-title">
   <div class="modal modal-danfse">
     <div class="modal-header">
       <div style="display:flex; align-items:center; gap:10px; min-width:0;">
         <h3 id="danfse-modal-title" style="font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">Visualizar DANFSe</h3>
+        <span id="danfse-page-info" class="badge" style="display:none; background:var(--bg4); color:var(--text2); border:1px solid var(--border); font-size:11px;"></span>
       </div>
       <div class="danfse-modal-actions">
+        <div class="danfse-zoom-group" id="danfse-zoom-controls" style="display:none;" role="group" aria-label="Controles de zoom do PDF">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.danfseZoom(-0.2)" aria-label="Diminuir zoom" title="Diminuir zoom">&minus;</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="danfse-zoom-label" onclick="App.danfseZoom(0)" title="Restaurar zoom 100%">100%</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.danfseZoom(0.2)" aria-label="Aumentar zoom" title="Aumentar zoom">+</button>
+        </div>
         <button type="button" class="btn btn-secondary btn-sm" id="btn-danfse-open-tab" title="Abrir PDF em nova aba do navegador">Abrir em Aba</button>
         <button type="button" class="btn btn-primary btn-sm" id="btn-danfse-download" title="Baixar arquivo PDF da DANFSe">Baixar PDF</button>
         <button type="button" class="btn-ghost task-toast-close" onclick="App.closeDanfseModal()" aria-label="Fechar visualizador">&times;</button>
@@ -465,9 +471,10 @@
     </div>
     <div class="modal-body danfse-modal-body">
       <div id="danfse-loading-state" class="danfse-loading-state">Carregando DANFSe...</div>
+      <div id="danfse-canvas-container" class="danfse-canvas-container" style="display:none;"></div>
       <iframe id="danfse-pdf-frame" class="danfse-pdf-frame" title="Pré-visualização da DANFSe em PDF"></iframe>
-      <div class="danfse-fallback-hint">
-        Se o visualizador embutido ficar em branco no app Desktop (WebKitGTK), clique em <strong>Baixar PDF</strong> acima para abrir no leitor do sistema.
+      <div class="danfse-fallback-hint" id="danfse-footer-hint">
+        Visualizador offline compatível com Windows, Linux (Tauri) e navegadores. Utilize os controles de zoom ou clique em <strong>Baixar PDF</strong> para salvar/imprimir.
       </div>
     </div>
   </div>
@@ -696,6 +703,7 @@
   </div>
 </div>
 
+<script defer src="vendor/pdfjs/pdf.min.js"></script>
 <script type="module" src="js/main.js"></script>
 
 </body>
