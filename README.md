@@ -65,8 +65,28 @@ O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNP
 
 > 🌐 **Demonstração ao vivo:** teste o sistema online em [https://nfse-manager.isolutionstech.com.br/](https://nfse-manager.isolutionstech.com.br/).
 
-![Dashboard e Visão Geral](docs/assets/1.jpeg)
-![Gerenciamento e Notas](docs/assets/2.jpeg)
+### 🖼️ Conheça o NFSe Manager Pro (`v0.4.0`)
+
+| Dashboard Analítico (Emissão vs. Competência + YoY) | Tema Claro & Modo Privacidade (Botão "Olho") |
+| :---: | :---: |
+| ![Dashboard Analítico Dark](docs/assets/screenshots/02-dashboard-dark.png) | ![Dashboard Tema Claro e Privacidade](docs/assets/screenshots/03-dashboard-light.png) |
+
+| Emissor ADN v1.01 & Reforma Tributária (RFB `V0074`) | Modelos Salvos de Lote Recorrente (1 Clique) |
+| :---: | :---: |
+| ![Emissor ADN v1.01 e IBS/CBS](docs/assets/screenshots/05-emissao-adn-ibscbs.png) | ![Emissão em Lote Recorrente 1 Clique](docs/assets/screenshots/06-emissao-lotes-recorrentes.png) |
+
+| Conferência Mensal por Competência (PDF/XLSX) & DANFSe | Catálogos RFB `V0074` & Backup 1-Clique |
+| :---: | :---: |
+| ![Notas Fiscais e Conferência Mensal](docs/assets/screenshots/04-notas-competencia.png) | ![Catálogos RFB V0074 e Backup 1-Clique](docs/assets/screenshots/08-sistema-catalogos-backup.png) |
+
+<details>
+<summary>📸 Ver mais telas (Login JWT e Gestão Multi-CNPJ com Alertas A1)</summary>
+
+| Tela de Login & Acesso Seguro (JWT) | Gestão Multi-CNPJ (Certificado A1 & SMTP) |
+| :---: | :---: |
+| ![Tela de Login](docs/assets/screenshots/01-login.png) | ![Gestão Multi-CNPJ](docs/assets/screenshots/07-clientes.png) |
+
+</details>
 
 ---
 

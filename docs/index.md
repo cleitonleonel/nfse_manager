@@ -33,10 +33,21 @@ O **NFSe Manager Pro** combina:
 
 ---
 
-## 🖼️ Interface da Plataforma
+## 🖼️ Interface da Plataforma (`v0.4.0`)
 
-![Dashboard Principal](assets/1.jpeg)
-![Gestão de Clientes e Notas](assets/2.jpeg)
+### Dashboard Analítico (Temas Escuro & Claro + YoY + Privacidade)
+![Dashboard Analítico Dark](assets/screenshots/02-dashboard-dark.png)
+![Dashboard Tema Claro e Modo Privacidade](assets/screenshots/03-dashboard-light.png)
+
+### Emissão ADN v1.01 (IBS/CBS `V0074`) & Lotes Recorrentes em 1 Clique
+![Emissor ADN v1.01 e Reforma Tributária](assets/screenshots/05-emissao-adn-ibscbs.png)
+![Modelos Salvos de Lote Recorrente em 1 Clique](assets/screenshots/06-emissao-lotes-recorrentes.png)
+
+### Conferência Mensal (PDF/XLSX), Multi-CNPJ & Backup 1-Clique
+![Notas Fiscais e Conferência Mensal](assets/screenshots/04-notas-competencia.png)
+![Gestão Multi-CNPJ com Alertas A1](assets/screenshots/07-clientes.png)
+![Catálogos RFB V0074 e Backup 1-Clique](assets/screenshots/08-sistema-catalogos-backup.png)
+![Tela de Login JWT](assets/screenshots/01-login.png)
 
 ---
 

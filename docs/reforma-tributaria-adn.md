@@ -17,6 +17,9 @@ A aplicação consome os catálogos oficiais mantidos pela `pynfse` (base oficia
 
 > 💡 **Atualização em ambiente multiusuário / WTS:** As sincronizações via `POST /api/catalogs/sync` (exclusivo para administradores) salvam os arquivos JSON no diretório compartilhado definido por `NFSE_CATALOGS_DIR` (padrão `{NFSE_DATA_DIR}/catalogs`), aplicando a atualização imediatamente sem reinstalar o aplicativo.
 
+![Emissor ADN v1.01 e Reforma Tributária V0074](assets/screenshots/05-emissao-adn-ibscbs.png)
+![Catálogos Oficiais RFB V0074 e Backup 1-Clique](assets/screenshots/08-sistema-catalogos-backup.png)
+
 ---
 
 ## 2. Motor de Cálculo Tributário (`/api/tax/calculate`)
