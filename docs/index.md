@@ -10,9 +10,9 @@ Bem-vindo à documentação oficial do **NFSe Manager Pro** — plataforma compl
 
 ## ⚡ Comece em 3 Passos
 
-1. **Instale no Desktop ou Servidor**: baixe o instalador nativo (**Windows `.exe`/`.msi`** ou **Linux `.AppImage`/`.deb`**) em [Releases do GitHub](https://github.com/cleitonleonel/nfse_manager/releases/latest) ou suba em Docker com `docker compose up -d --build`.
-2. **Cadastre a Empresa e o Certificado A1 (`.pfx`)**: configure dados fiscais, template personalizado de e-mail e alertas preventivos de vencimento.
-3. **Emita e Feche o Mês com Tranquilidade**: use **Lotes Recorrentes em 1 Clique**, visualize **DANFSe embutida**, acompanhe o **Dashboard (Emissão vs. Competência, comparativo anual YoY e Modo Privacidade)** e exporte a **Conferência Mensal em PDF, Excel ou CSV**.
+1. **Instale no Desktop ou Servidor**: baixe o instalador nativo (**Windows `.exe`/`.msi`**, **Linux `.AppImage`/`.deb`** ou **macOS `.dmg`**) em [Releases do GitHub](https://github.com/cleitonleonel/nfse_manager/releases/latest) ou suba em Docker com `docker compose up -d --build`.
+2. **Cadastre a Empresa e o Certificado A1 (`.pfx`)**: os certificados são salvos cifrados em repouso (`0600`) com alertas preventivos de vencimento e template personalizado de e-mail.
+3. **Emita e Feche o Mês com Tranquilidade**: navegue instantaneamente com **`Ctrl+K`**, filtre notas com **paginação server-side**, use **Lotes Recorrentes em 1 Clique**, visualize **DANFSe offline (PDF.js + zoom)**, acompanhe o **Dashboard (Emissão vs. Competência, YoY e Modo Privacidade)** e exporte a **Conferência Mensal em PDF, Excel ou CSV**.
 
 ---
 
@@ -20,16 +20,16 @@ Bem-vindo à documentação oficial do **NFSe Manager Pro** — plataforma compl
 
 O **NFSe Manager Pro** combina:
 
-- **Backend modular em FastAPI (`backend/app/`)**: API REST rápida, assíncrona e documentada via OpenAPI/Swagger, com **Backup & Restauração 1-clique** em ZIP portátil (compatível com SQLite e PostgreSQL 16).
-- **Banco de Dados PostgreSQL 16 / SQLite WAL (`database/`)**: armazenamento relacional robusto com `SQLAlchemy 2.0` e migrações versionadas (`0001..0006`).
+- **Backend modular em FastAPI (`backend/app/`)**: API REST rápida, assíncrona e endurecida (sessão Web via Cookie `HttpOnly` + anti-CSRF + `Bearer` para Tauri/MCP, rate-limit `429`, revogação JWT `token_version`, anti-XXE/SSRF/Zip-Slip), com **Backup & Restauração 1-clique** em ZIP portátil.
+- **Banco de Dados PostgreSQL 16 / SQLite WAL (`database/`)**: armazenamento relacional robusto com `SQLAlchemy 2.0` e migrações versionadas (`0001..0008`), senhas `EncryptedString` e certificados `.pfx` cifrados em repouso.
 - **Motor Fiscal Nacional (`pynfse` / `pynfse.adn`)**:
-  - Robô de captura e download no Portal Nacional (`ClienteNfseNacional`) + gerador local de PDF DANFSe (`DanfseGenerator`) + visualizador PDF embutido.
+  - Robô de captura e download no Portal Nacional (`ClienteNfseNacional`) + gerador local de PDF DANFSe (`DanfseGenerator`) + visualizador **PDF.js offline com zoom** (compatível com Linux WebKitGTK).
   - Emissão de DPS v1.01, **Modelos Salvos de Lote Recorrente em 1 Clique**, Cancelamento (`e101101`) e Substituição (`e105102`) via mTLS com assinatura digital A1 `XML-DSig` e validação `XSD v1.01`.
   - **Catálogos oficiais RFB `V0074` com Cruzamento Anexo VIII × Calculadora RFB**: suporte às duas janelas de vigência da virada dos **417 códigos NBS em `07/12/2026`**, calculadora `IBS/CBS` (`LC 214/2025`, `NT 1.101`) e `gTribSN` do Simples Nacional (NT 2026.005).
-- **Trilha de Auditoria e Isolamento Multi-Empresa**: controle RBAC (`admin` vs `operador`), vínculos `user_clients` e registro completo de operações críticas em `audit_logs`.
+- **Trilha de Auditoria, Busca Rápida (`Ctrl+K`) e Isolamento Multi-Empresa**: controle RBAC (`admin` vs `operador`), vínculos `user_clients`, paginação server-side em Notas Fiscais e registro completo em `audit_logs`.
 - **Servidor MCP (`mcp_server/`)**: integração nativa via Model Context Protocol (`stdio` e `streamable-http`) com **37 tools** para agentes de IA e travas fiscais *fail-closed* para homologação e produção.
-- **Frontend Web SPA (`frontend/`)**: interface Material Design 3 responsiva com temas escuro/claro (WCAG AA) e container Nginx dedicado.
-- **Aplicativo Desktop Nativo (`ui/`)**: empacotamento multiplataforma com **Tauri (Rust)**, System Tray e infraestrutura de **Updater Assinado (`minisign`)**.
+- **Frontend Web SPA 100% Offline (`frontend/`)**: interface Material Design 3 responsiva com temas escuro/claro (WCAG AA), todos os assets (`Chart.js`, `Flatpickr`, `PDF.js` e fontes) empacotados em `vendor/` e Nginx com CSP restrita a `'self'`.
+- **Aplicativo Desktop Nativo (`ui/`)**: empacotamento multiplataforma (**Windows**, **Linux** e **macOS `.dmg`**) com **Tauri (Rust)**, System Tray, SMTP padrão local, suporte a Windows Code Signing e **Updater Assinado (`minisign`)**.
 
 ---
 

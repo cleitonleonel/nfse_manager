@@ -93,17 +93,19 @@ O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNP
 ## ✨ Principais Funcionalidades
 
 - **Gestão Multi-CNPJ de Clientes**:
-  - Cadastro de credenciais do portal, upload de certificado digital A1 (`.pfx`) e senha criptografada em repouso (`AES/Fernet`).
+  - Cadastro de credenciais do portal, upload validado (`.pfx`/`.p12`, até 5 MB) com **cifragem em repouso dos próprios arquivos `.pfx`** (`NFSE_PFX_ENC_V1:`, `chmod 0600`, decifragem em memória/RAM `/dev/shm`) e senhas cifradas via `AES/Fernet` (`EncryptedString`).
   - **Monitoramento e Alerta de Vencimento do Certificado A1 (`.pfx`)**: extração automática da data de expiração (`cert_valid_until`) e titular (`cert_subject`) no upload, banner de aviso no Dashboard quando faltar $\le 30$ dias e coluna visual de validade (`/api/clients/certificados/alertas`).
-  - **Templates Personalizáveis de E-mail por Empresa**: assunto e corpo customizáveis com variáveis dinâmicas (`{{tomador}}`, `{{prestador}}`, `{{numero}}`, `{{valor}}`, `{{competencia}}`, `{{chave}}`) e proteção contra HTML/Header Injection.
+  - **Templates Personalizáveis de E-mail por Empresa**: assunto e corpo customizáveis com variáveis dinâmicas (`{{tomador}}`, `{{prestador}}`, `{{numero}}`, `{{valor}}`, `{{competencia}}`, `{{chave}}`) e proteção contra HTML/Header Injection e SSRF SMTP.
   - Configuração de parâmetros fiscais ADN v1.01 (Inscrição Municipal, código IBGE, regime tributário `normal | simples | mei`, regime de apuração SN, série e numeração de DPS, ambiente `homologacao | producao`).
-- **Autenticação JWT de Operadores, Isolamento Multi-Empresa (`User ↔ Client`) e Modo WTS**:
+- **Segurança AppSec, Sessão `HttpOnly`, Isolamento Multi-Empresa (`User ↔ Client`) e Modo WTS**:
   - Utilitário `python manage.py` com comandos `makemigrations`, `migrate`, `showmigrations`, `create_admin` (`createsuperuser`) e `release`.
-  - Tela inicial obrigatória de Login/Cadastro (`#auth-screen`), controle opcional de auto-cadastro (`NFSE_ALLOW_PUBLIC_REGISTER=0`), proteção JWT em todas as rotas de negócio e RBAC com isolamento por empresa vinculada (`user_clients`, `admin` vs `operador`/`manager`).
+  - **Autenticação Híbrida & Hardening:** sessão Web via **Cookie `HttpOnly; SameSite=Lax`** com defesa anti-CSRF (`X-Requested-With`) + `Authorization: Bearer` para Tauri/MCP, rate-limit HTTP `429`, política mínima de 8 caracteres, revogação imediata de sessões (`users.token_version` / `/api/auth/logout-all`), chaves *fail-closed* em modo servidor (e únicas `0600` no Desktop), `NFSE_ALLOW_PUBLIC_REGISTER=0` por padrão, CSP `'self'`, container não-root e auditor estático [`scripts/security_audit.py`](scripts/security_audit.py) no CI.
   - Tela dedicada de **Equipe** (`frontend/views/users.html`), **Ajuda & Suporte** (`frontend/views/help.html`), modal **Minha Conta**, painel de diagnóstico em **Sistema** (`/api/system/environment`) e conexão configurável com Servidor Central para uso simultâneo em **Windows Server + WTS**.
-- **Sincronização, Cofre ADN e Visualizador DANFSe Embutido**:
-  - Sincronização assíncrona em background de notas `emitidas` e `recebidas` + **Cofre de Notas ADN (DistDFe / NSU via mTLS)** (`/api/adn/cofre/sincronizar`).
-  - Download individual ou em lote (`.zip`), conversão automática de HTML em XML SPED + PDF DANFSe, **Visualizador Embutido de DANFSe (PDF)** direto na lista de notas e **Espelhamento Local** (File System Access API).
+- **100% Offline, Busca Global (`Ctrl+K`), Paginação Server-Side e Visualizador DANFSe (`PDF.js`)**:
+  - **Frontend 100% Offline:** `Chart.js`, `Flatpickr`, `PDF.js` e fontes (`Outfit`/`JetBrains Mono`) empacotados em `frontend/vendor/` sem nenhuma dependência de CDN externo.
+  - **Command Palette (`Ctrl+K` / `/api/search/quick`):** busca instantânea por empresa, CNPJ, nº/chave da nota, tomador ou tela respeitando RBAC.
+  - **Paginação Server-Side (`/api/invoices/paged`):** navegação paginada com busca por número/chave/tomador e filtro por status para escritórios com milhares de notas.
+  - Sincronização assíncrona em background de notas `emitidas` e `recebidas` + **Cofre de Notas ADN (DistDFe / NSU via mTLS)** (`/api/adn/cofre/sincronizar`), download individual/lote (`.zip`), **Visualizador Embutido de DANFSe offline (`PDF.js` + zoom)** compatível com Linux WebKitGTK e **Espelhamento Local** (File System Access API).
 - **Emissão de NFS-e (Individual, Planilha e Lotes Recorrentes em 1 Clique)**:
   - **Modelos Salvos de Lote Recorrente (`/api/recurring-batches`)**: salve listas mensais de tomadores + serviço + valores customizados e reemita todo o mês em **1 clique** usando o motor SSoT `AdnService`.
   - **Importação por Planilha de Notas (`/api/batch-emission`)**: staging persistente (CSV/XLSX) com validação em 3 níveis (Estrutural, Cadastral e Fiscal/XSD v1.01), edição inline, consulta prévia de itens `UNKNOWN` (`consultar_dps`) e exportação.
@@ -115,7 +117,7 @@ O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNP
   - Alternância **Emissão vs. Competência**, **Comparativo Anual (YoY)** nos KPIs e gráfico, **Botão "Olho" (Modo Privacidade)** persistido em `localStorage` para ocultar valores em reuniões/atendimento, e **Conferência Mensal por Competência** exportável em **PDF (`fpdf2`)**, **XLSX**, **CSV** e **JSON**.
 - **Backup & Restauração 1-Clique + Auto-Update Seguro**:
   - **Backup/Restore 1-clique (Admin)** em ZIP portátil compatível entre SQLite e PostgreSQL 16 (dump lógico + certificados, sem `.env`, proteção anti-Zip-Slip e rotação dos últimos 5 backups).
-  - **Tauri Desktop & Updater**: infraestrutura pronta para Tauri Updater assinado (`minisign` + `latest.json` condicional no CI), encerramento seguro do sidecar antes da atualização e fallback amigável com links diretos dos instaladores da release.
+  - **Tauri Desktop & Updater (Windows, Linux & macOS):** builds nativos `.exe`/`.msi`, `.deb`/`.AppImage` e `.dmg` no GitHub Actions, suporte condicional a **Windows Code Signing**, SMTP padrão local no app Desktop, Tauri Updater assinado (`minisign` + `latest.json`) e fallback amigável com links diretos dos instaladores da release.
 - **Servidor MCP Oficial para Agentes de IA (`mcp_server/`)**:
   - Servidor Model Context Protocol via **`stdio`** ou **`streamable-http`** com **37 tools** (incluindo lotes recorrentes e vigência `V0074`), herdando 100% do RBAC/auditoria da API REST e com travas fiscais *fail-closed* para homologação e produção (veja [`docs/mcp.md`](docs/mcp.md)).
 

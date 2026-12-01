@@ -193,17 +193,24 @@ erDiagram
 - **`recurring_batch_templates`**: armazena modelos salvos de lote mensal recorrente por empresa (`id`, `client_id` FK `ON DELETE CASCADE`, `nome`, `descricao`, `service_item_id` FK `ON DELETE SET NULL`, `ambiente`, `transmitir_padrao`, `enviar_email_padrao`, `created_by`, `created_at`, `updated_at`, `last_emitted_at`).
 - **`recurring_batch_template_items`**: armazena os tomadores e valores customizados vinculados a cada modelo (`id`, `template_id` FK `ON DELETE CASCADE`, `customer_id` FK `ON DELETE CASCADE`, `service_item_id` FK `ON DELETE SET NULL`, `valor_customizado`, `descricao_customizada`, `ordem`).
 
+### Tabela `system_settings` (Migração `0007`) e Revogação `users.token_version` (Migração `0008`)
+
+- **`system_settings`**: armazena configurações administrativas persistidas no banco (como o SMTP padrão exclusivo do app Desktop Tauri), com coluna `secret_value` protegida via `EncryptedString`.
+- **`users.token_version`**: contador inteiro (`DEFAULT 1`) incluído no payload JWT (`tv`) e validado em toda requisição autenticada; incrementado automaticamente ao trocar senha, rebaixar/desativar usuário ou chamar `/api/auth/logout-all`, revogando sessões anteriores instantaneamente.
+
 ---
 
 ## 4. Segurança e Criptografia em Repouso (Encryption at Rest)
 
-Para autenticar no Portal Nacional da NFS-e e assinar lotes/eventos via mTLS com certificados A1 (`.pfx`), a aplicação necessita das senhas originais dos clientes (`password` e `cert_password`) em tempo de execução. Logo, **não é viável utilizar funções hash unidirecionais** (como BCrypt ou Argon2), pois elas impossibilitariam o envio das senhas reais aos serviços externos.
+Para autenticar no Portal Nacional da NFS-e e assinar lotes/eventos via mTLS com certificados A1 (`.pfx`), a aplicação necessita das senhas originais dos clientes (`password`, `cert_password` e `smtp_password`) e do conteúdo PKCS#12 em tempo de execução.
 
-Para proteger os dados em caso de vazamento acidental do banco de dados ou despejos (`pg_dump`), o sistema adota **Criptografia Simétrica Autenticada em Repouso** via `backend/app/core/security.py`:
+Para proteger credenciais e certificados em caso de vazamento acidental do banco, backups ou volume de disco, o sistema adota **Criptografia Simétrica Autenticada em Repouso** via [`backend/app/core/security.py`](https://github.com/cleitonleonel/nfse_manager/blob/master/backend/app/core/security.py):
 
-- **Algoritmo**: Fernet (AES-128 em modo CBC com HMAC-SHA256 para autenticação e integridade de dados).
-- **Chave Mestra**: Definida na variável de ambiente `NFSE_ENCRYPTION_KEY` (com derivação determinística de 32 bytes via SHA-256).
-- **Transparência ORM**: Implementado através do `EncryptedString(TypeDecorator)` em `backend/app/models.py`. As senhas são criptografadas antes do `INSERT`/`UPDATE` e decifradas na leitura pelo SQLAlchemy, mantendo o restante do código desacoplado.
-- **Formato no Banco**: As strings criptografadas recebem o prefixo `enc:` seguido do payload Base64 seguro do Fernet (ex: `enc:gAAAAABn...`).
-- **Migração Automática**: Na inicialização (`init_db()`), o sistema verifica se há credenciais legadas armazenadas em texto plano e as criptografa automaticamente de forma idempotente.
+- **Algoritmo**: Fernet (AES-128 em modo CBC com HMAC-SHA256 para confidencialidade e integridade autenticada).
+- **Chaves Sem Fallback Estático**:
+  - Em modo **servidor** (`PostgreSQL` / `NFSE_DEPLOYMENT_MODE=server`), o backend é *fail-closed* e exige `NFSE_ENCRYPTION_KEY` e `JWT_SECRET_KEY` fortes e independentes no `.env` (sem nenhum segredo fixo no código-fonte);
+  - Em modo **Desktop/local**, gera automaticamente chaves aleatórias de 48 bytes exclusivas daquela instalação em `<data_dir>/.secret_keys.json` com permissão `0600`.
+- **Senhas no Banco (`EncryptedString`)**: implementadas via `TypeDecorator` em `backend/app/models.py` (`Client.password`, `Client.cert_password`, `Client.smtp_password`, `SystemSetting.secret_value`) com prefixo `enc:` e migração transparente de registros legados em `init_db()`.
+- **Certificados A1 (`.pfx`) Cifrados no Disco (`NFSE_ENCRYPT_PFX_AT_REST=1`)**: uploads validam extensão (`.pfx`/`.p12`) e limite de 5 MB, gravam atomicamente envelopados (`NFSE_PFX_ENC_V1:` + token Fernet) com `chmod 0600` (e `0700` na pasta). Na emissão ADN, a decifragem ocorre 100% em memória; na sincronização do portal, usa arquivo temporário `0600` em `/dev/shm` (RAM) sobrescrito com zeros e removido no `finally`.
+- **Senhas de Operadores**: armazenadas como hash unidirecional `PBKDF2-HMAC-SHA256` (260.000 iterações + salt aleatório de 16 bytes por usuário).
 

@@ -100,7 +100,7 @@ Esse script entra em `ui/` e executa `./dev.sh`, que:
 
 ---
 
-## 5. Build dos Instaladores (Linux e Windows)
+## 5. Build dos Instaladores (Linux, Windows e macOS)
 
 ### Linux (`.deb` e `.AppImage`)
 
@@ -110,10 +110,10 @@ cd ui
 ```
 
 O script executa:
-1. **`./build_sidecar.sh`**: empacota `server.py`, `backend/app`, `frontend/`, `backend/migrations/`, `pyproject.toml` e todas as dependências (incluindo schemas/catálogos do `pynfse`) via PyInstaller para `ui/src-tauri/binaries/server-<target-triple>`.
+1. **`./build_sidecar.sh`**: empacota `server.py`, `backend/app`, `frontend/` (incluindo todos os assets offline em `frontend/vendor/`: `PDF.js`, `Chart.js`, `Flatpickr` e fontes `Outfit`/`JetBrains Mono`), `backend/migrations/`, `pyproject.toml` e todas as dependências via PyInstaller para `ui/src-tauri/binaries/server-<target-triple>`.
 2. **`npm run tauri build`**: compila o binário Rust e gera os pacotes em `ui/src-tauri/target/release/bundle/deb/` e `appimage/`.
 
-### Windows (`.msi` e `.exe` NSIS)
+### Windows (`.msi` e `.exe` NSIS) & Code Signing
 
 No Windows (PowerShell), execute:
 
@@ -121,9 +121,13 @@ No Windows (PowerShell), execute:
 .\ui\release.ps1
 ```
 
-Isso executa `.\ui\build_sidecar.ps1` (gerando `server-x86_64-pc-windows-msvc.exe`) e `npm run tauri build`, produzindo os instaladores em `ui\src-tauri\target\release\bundle\msi\` e `nsis\`.
+Isso executa `.\ui\build_sidecar.ps1` (gerando `server-x86_64-pc-windows-msvc.exe`) e `npm run tauri build`, produzindo os instaladores em `ui\src-tauri\target\release\bundle\msi\` e `nsis\`. Para assinatura digital (Code Signing) no CI, basta configurar os secrets `WINDOWS_CERT_PFX_B64`, `WINDOWS_CERT_PASSWORD` e opcionalmente `WINDOWS_TIMESTAMP_URL`.
 
-> 💡 **Build automático na nuvem**: o workflow [`.github/workflows/desktop-installers.yml`](https://github.com/cleitonleonel/nfse_manager/blob/master/.github/workflows/desktop-installers.yml) compila os instaladores para **Linux** e **Windows** automaticamente via GitHub Actions.
+### macOS (`.dmg` e `.app.tar.gz`)
+
+No macOS (Apple Silicon `aarch64`), `./ui/build_sidecar.sh` detecta automaticamente o target triple (`aarch64-apple-darwin`) e `npm run tauri build` utiliza o ícone `ui/src-tauri/icons/icon.icns`, gerando o instalador `.dmg` e o pacote `.app.tar.gz` para o updater (`darwin-aarch64`).
+
+> 💡 **Build automático na nuvem**: o workflow [`.github/workflows/desktop-installers.yml`](https://github.com/cleitonleonel/nfse_manager/blob/master/.github/workflows/desktop-installers.yml) compila os instaladores para **Linux**, **Windows** e **macOS** automaticamente via GitHub Actions, com política CSP restrita em `ui/src-tauri/tauri.conf.json` e visualização offline de DANFSe via `PDF.js` (100% compatível com Linux WebKitGTK).
 
 ---
 
@@ -132,7 +136,7 @@ Isso executa `.\ui\build_sidecar.ps1` (gerando `server-x86_64-pc-windows-msvc.ex
 O aplicativo Desktop oferece dois modos de atualização seguros:
 
 1. **Fallback Amigável na Tela Sistema & Administração (ativo por padrão)**:
-   - Como o self-update de código-fonte é bloqueado em pacotes compilados (`NFSE_DISABLE_SELF_UPDATE=1`), o endpoint `/api/system/check-update` retorna a lista filtrada de instaladores oficiais da última release (`.exe`, `.msi`, `.AppImage`, `.deb`) e o botão **Verificar Atualizações...** no System Tray direciona para a tela **Sistema**, exibindo links diretos de download sem erros `403`.
+   - Como o self-update de código-fonte é bloqueado em pacotes compilados (`NFSE_DISABLE_SELF_UPDATE=1`), o endpoint `/api/system/check-update` retorna a lista filtrada de instaladores oficiais da última release (`.exe`, `.msi`, `.AppImage`, `.deb`, `.dmg`) e o botão **Verificar Atualizações...** no System Tray direciona para a tela **Sistema**, exibindo links diretos de download sem erros `403`.
 2. **Auto-Update Assinado com `minisign` (Opcional via GitHub Secrets)**:
    - O `ui/src-tauri/Cargo.toml` expõe a feature `signed-updater = ["tauri/updater"]` e o `main.rs` encerra automaticamente o sidecar Python (`SidecarState::kill()`) antes de instalar a atualização para evitar bloqueio de arquivo (`server.exe`) no Windows.
    - Para ativar o auto-update nativo assinado no CI:

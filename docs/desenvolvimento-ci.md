@@ -6,7 +6,7 @@ Esta seção documenta os padrões de qualidade de código, a suíte de testes a
 
 ## 1. Suíte de Testes Automatizados (`tests/`)
 
-Os testes utilizam **Pytest** e `fastapi.testclient.TestClient` / `httpx.ASGITransport` validados tanto em **SQLite limpo** quanto em **PostgreSQL 16** (**116 testes automatizados**):
+Os testes utilizam **Pytest** e `fastapi.testclient.TestClient` / `httpx.ASGITransport` validados tanto em **SQLite limpo** quanto em **PostgreSQL 16** (**142 testes automatizados**):
 
 ```bash
 poetry run pytest -v
@@ -44,6 +44,10 @@ poetry run pytest -v
   - Bloqueia drift entre o checkout local editável do `pynfse` (`emissor_nfse`) e o `resolved_reference` travado em `poetry.lock`, evitando quebras de boot em builds Docker/CI.
 - **`tests/test_mcp_server.py`**:
   - Políticas de segurança do servidor MCP (`mcp_server/`), trava de loopback no `streamable-http`, proteção anti-bypass de produção na fila/cancelamento/substituição, autenticação JWT real com auto-refresh em `401`, RBAC/anti-IDOR e integração real de tools de consulta, catálogos, cálculos e `preview_dps`.
+- **`tests/test_security_hardening.py`** & **`scripts/security_audit.py`**:
+  - Testes defensivos AppSec: chaves *fail-closed* em modo servidor, arquivo local `.secret_keys.json` (`0600`), cifragem de `.pfx` em repouso (`NFSE_PFX_ENC_V1:`) + limpeza efêmera, rate-limit `429`, revogação JWT (`token_version`), sessão Web `HttpOnly` + anti-CSRF (`X-Requested-With`), fechamento de bypasses de caminho/Zip Slip/XXE/SSRF, paginação server-side (`/api/invoices/paged`), busca global `Ctrl+K` (`/api/search/quick`), integridade offline do frontend (`frontend/vendor/`) e suporte a assets macOS `.dmg`.
+- **`tests/test_desktop_smtp_default.py`**, **`tests/test_m2_dashboard_pdf.py`**, **`tests/test_m3_email_templates_and_recurring_batches.py`** e **`tests/test_m4_backup_and_update_assets.py`**:
+  - SMTP padrão local no app Desktop (`system_settings`), Dashboard YoY / Emissão vs. Competência / PDF, templates de e-mail + lotes recorrentes 1-clique e Backup/Restore ZIP com rotação e validação anti-Zip-Slip.
 
 ---
 
@@ -98,22 +102,23 @@ O repositório conta com quatro workflows automatizados:
 ### 4.1. Integração Contínua — CI (`.github/workflows/ci.yml`)
 - Disparado automaticamente em todo `push` e `pull_request` nas branches `main`/`master` (ou manualmente via `workflow_dispatch`), com `permissions: contents: read` (**sem criar tags ou releases**).
 - Instala dependências exatamente conforme `poetry.lock` (`poetry install --with dev,mcp --no-interaction`).
-- Valida `ruff check`, sintaxe JS (`node --check` em `frontend/js/`), smoke test de boot do `app.main` com o `pynfse` travado no lockfile, suíte completa `pytest` em **SQLite limpo** e em **PostgreSQL 16** (`postgres:16-alpine`), e `mkdocs build --strict`.
+- Valida `ruff check`, auditoria estática AppSec (`PYTHONPATH=backend poetry run python scripts/security_audit.py --fail-on high`), sintaxe JS (`node --check` em `frontend/js/`), smoke test de boot do `app.main` com o `pynfse` travado no lockfile, suíte completa `pytest` em **SQLite limpo** e em **PostgreSQL 16** (`postgres:16-alpine`), e `mkdocs build --strict`.
 
 ### 4.2. Auto-Release (`.github/workflows/auto-release.yml`)
 - Disparado automaticamente em `push` para `main`/`master`, `workflow_dispatch` ou ao mesclar Pull Request com a label `release`.
 - Sobe um container de serviço `postgres:16-alpine`.
 - Instala dependências com Poetry e executa `ruff check` + `pytest -v`.
 - Lê a versão via `PYTHONPATH=backend poetry run python -c "from app.version import VERSION; print(VERSION)"`.
-- Se a tag `vX.Y.Z` ainda não existir no remoto, cria a tag, publica a Release no GitHub com as notas extraídas do `CHANGELOG.md` e aciona o workflow `desktop-installers.yml`.
+- Se a tag `vX.Y.Z` ainda não existir no remoto, cria a tag, publica a Release no GitHub com as notas extraídas do `CHANGELOG.md` e aciona o workflow `desktop-installers.yml` (repassando secrets via `secrets: inherit`).
 
 ### 4.3. Instaladores Desktop Multi-OS (`.github/workflows/desktop-installers.yml`)
 - Disparado manualmente (`workflow_dispatch`) ou automaticamente ao enviar uma tag `v*`.
-- Executa em matriz **`ubuntu-22.04`** e **`windows-latest`**.
-- Empacota o sidecar Python via PyInstaller (`ui/build_sidecar.sh` / `ui/build_sidecar.ps1`) e compila o app Tauri.
+- Executa em matriz **`ubuntu-22.04`**, **`windows-latest`** e **`macos-latest`**.
+- Empacota o sidecar Python via PyInstaller (`ui/build_sidecar.sh` / `ui/build_sidecar.ps1`), aplica Windows Code Signing quando os secrets `WINDOWS_CERT_PFX_B64`/`WINDOWS_CERT_PASSWORD` estão configurados, compila o app Tauri e publica `latest.json` (`linux-x86_64`, `windows-x86_64`, `darwin-aarch64`) quando o updater assinado (`minisign`) está ativo.
 - Publica os artefatos e os anexa diretamente na GitHub Release:
   - **Linux**: `.deb` e `.AppImage`
   - **Windows**: `.msi` e `.exe` (NSIS)
+  - **macOS**: `.dmg` e `.app.tar.gz`
 
 ### 4.4. Publicação no GitHub Pages (`.github/workflows/docs.yml`)
 - Disparado automaticamente a cada `push` em `main` / `master` (ou manualmente via `workflow_dispatch`).

@@ -4,26 +4,28 @@ O backend FastAPI expõe todos os endpoints sob o prefixo `/api` (além da docum
 
 ---
 
-## 1. Saúde, Autenticação JWT e Sistema (`/api/health`, `/api/auth`, `/api/system`, `/api/support`)
+## 1. Saúde, Autenticação JWT/Cookie e Sistema (`/api/health`, `/api/auth`, `/api/system`, `/api/support`)
 
-> 🔒 **Proteção JWT**: exceto `/api/health`, `/api/auth/status`, `/api/auth/login` e `/api/auth/register`, todos os demais endpoints da API exigem `Authorization: Bearer <token>`.
+> 🔒 **Proteção Híbrida (Cookie `HttpOnly` + Bearer JWT)**: exceto `/api/health`, `/api/auth/status`, `/api/auth/login`, `/api/auth/register` e `/api/auth/logout`, todos os demais endpoints exigem autenticação via `Authorization: Bearer <token>` (Tauri/MCP/API) **ou** cookie de sessão Web `nfse_session` (`HttpOnly; SameSite=Lax`, exigindo `X-Requested-With: XMLHttpRequest` em requisições mutáveis como defesa anti-CSRF). Endpoints de login e cadastro aplicam rate-limiting com HTTP `429` (`Retry-After`).
 
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
 | `GET` | `/api/health` | Healthcheck leve (`{"status": "ok", "version": "..."}`) |
 | `GET` | `/api/auth/status` | Indica se existem operadores cadastrados e se auto-cadastro público está habilitado (`{"has_users": bool, "total_users": int, "allow_self_register": bool}`) |
-| `POST` | `/api/auth/register` | Cadastra novo operador e retorna token JWT Bearer (o 1º usuário criado recebe `role == "admin"`, demais `"operador"`; respeita `NFSE_ALLOW_PUBLIC_REGISTER=0` após o bootstrap) |
-| `POST` | `/api/auth/login` | Autentica um operador por `username` ou `email` e retorna token JWT Bearer |
-| `GET` | `/api/auth/me` | Retorna os dados do operador autenticado pelo cabeçalho `Authorization: Bearer <token>` |
-| `POST` | `/api/auth/change-password` | Altera a senha do operador autenticado |
+| `POST` | `/api/auth/register` | Cadastra novo operador (senha mínima de 8 caracteres; 1º usuário recebe `role == "admin"`, demais exigem `NFSE_ALLOW_PUBLIC_REGISTER=1`), retorna JWT e define cookie `HttpOnly` em clientes Web |
+| `POST` | `/api/auth/login` | Autentica um operador por `username` ou `email` (com rate-limit `429` e resposta `401` uniforme), retorna JWT e define cookie `HttpOnly` em clientes Web |
+| `GET` | `/api/auth/me` | Retorna os dados do operador autenticado (via `Bearer` ou cookie `HttpOnly` validando `token_version`) |
+| `POST` | `/api/auth/logout` | Encerra a sessão Web atual removendo o cookie `HttpOnly` (`nfse_session`, com proteção anti-CSRF) |
+| `POST` | `/api/auth/logout-all` | Incrementa `users.token_version`, revogando imediatamente todos os tokens JWT ativos do operador e removendo o cookie `HttpOnly` |
+| `POST` | `/api/auth/change-password` | Altera a senha do operador autenticado (mín. 8 caracteres), revoga tokens anteriores e devolve novo `access_token` + cookie atualizado |
 | `GET` | `/api/auth/users` | Lista todos os operadores cadastrados com seus respectivos `client_ids` vinculados (restrito a `role == "admin"`) |
 | `POST` | `/api/auth/users` | Cadastra novo operador aceitando lista opcional de `client_ids` autorizados (restrito a `role == "admin"`) |
-| `PATCH` | `/api/auth/users/{user_id}` | Atualiza dados, papel (`admin` \| `operador`), status ativo, `client_ids` vinculados ou senha de um operador (restrito a `role == "admin"`, protegendo contra auto-bloqueio/remoção do último admin) |
+| `PATCH` | `/api/auth/users/{user_id}` | Atualiza dados, papel (`admin` \| `operador`), status ativo, `client_ids` vinculados ou senha de um operador (revoga JWTs ao mudar senha/papel/desativar; restrito a `admin`) |
 | `DELETE` | `/api/auth/users/{user_id}` | Remove um operador pelo ID (restrito a `role == "admin"`) |
 | `GET` | `/api/audit-logs` | Consulta paginada da trilha de auditoria (`q`, `action`, `entity_type`, `actor`, `client_id`, `status`, `date_from`, `date_to`, restrito a `role == "admin"`) |
 | `GET` | `/api/system/version` | Retorna a versão atual lida do `pyproject.toml` |
-| `GET` | `/api/system/environment` | Retorna diagnóstico de implantação (dialeto do banco, modo servidor/local, diretórios configurados, status do worker e prontidão multiusuário) |
-| `GET` | `/api/system/check-update` | Consulta a última release no GitHub, retorna flag `self_update_allowed` e lista filtrada de instaladores (`assets`: `.exe`, `.msi`, `.AppImage`, `.deb`) |
+| `GET` | `/api/system/environment` | Retorna diagnóstico de implantação (dialeto do banco, modo servidor/desktop/local, diretórios configurados, status do worker e prontidão multiusuário) |
+| `GET` | `/api/system/check-update` | Consulta a última release no GitHub, retorna flag `self_update_allowed` e lista filtrada de instaladores (`assets`: `.exe`, `.msi`, `.AppImage`, `.deb`, `.dmg`) |
 | `POST` | `/api/system/update/download` | Baixa o pacote ZIP da release em background para `release/staging/` (restrito a `role == "admin"`, bloqueado se `NFSE_DISABLE_SELF_UPDATE=1`) |
 | `POST` | `/api/system/update/apply` | Aplica os arquivos de `release/staging/` com backup transacional e reinicia (restrito a `role == "admin"`) |
 | `GET` | `/api/system/backups` | Lista os últimos backups rotativos locais salvos em `<data_dir>/backups/` (restrito a `role == "admin"`) |
@@ -66,13 +68,15 @@ curl -X POST "http://localhost:8000/api/clients" \
 
 ---
 
-## 3. Notas Fiscais e Sincronização (`/api/sync`, `/api/invoices`, `/api/tasks`)
+## 3. Notas Fiscais, Paginação e Busca Rápida (`/api/sync`, `/api/invoices`, `/api/search`, `/api/tasks`)
 
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
 | `POST` | `/api/sync` | Inicia tarefa em background para sincronizar notas `emitidas` ou `recebidas` |
 | `GET` | `/api/tasks/{task_id}` | Retorna `{status, message, progress}` da tarefa em background |
-| `GET` | `/api/invoices` | Lista notas com filtros opcionais (`client_id`, `tipo`, `data_inicio`, `data_fim`) |
+| `GET` | `/api/invoices` | Lista notas com filtros opcionais (`client_id`, `tipo`, `data_inicio`, `data_fim`, `q`, `status`) respeitando RBAC |
+| `GET` | `/api/invoices/paged` | Lista notas com **paginação server-side** (`page`, `page_size` até `200`, `q`, `status`, `client_id`, `tipo`, datas), retornando `{items, total, page, page_size, total_pages}` + header `X-Total-Count` |
+| `GET` | `/api/search/quick` | Busca rápida global (`q`, `limit`) usada pelo Command Palette (`Ctrl+K`) pesquisando empresas, notas fiscais e tomadores dentro do escopo RBAC do usuário |
 
 ```json title="POST /api/sync — Exemplo de Payload"
 {
