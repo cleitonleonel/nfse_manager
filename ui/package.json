@@ -1,6 +1,6 @@
 {
   "name": "nfse-manager",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "license": "AGPL-3.0-or-later",
   "description": "NFSe Manager Pro — Sistema Multiusuário de Gestão e Emissão de NFS-e Nacional (ADN v1.01)",
   "scripts": {

@@ -1,5 +1,46 @@
 # Changelog
 
+## v0.5.1 (2026-12-01)
+
+Comparativo a partir de `v0.4.0`.
+
+### Destaques
+
+Corrige a experiência de atualização no aplicativo Desktop Tauri (especialmente AppImage no Linux/WebKitGTK): habilita comandos nativos Rust (open_release_url via xdg-open/open/rundll32, open_local_folder e install_desktop_update 1-clique com minisign), adiciona download assistido com barra de progresso direto para ~/Downloads e chmod +x automático no .AppImage, e filtra a interface para destacar apenas o instalador do sistema atual sem misturar instruções de Docker.
+
+### Novas Funcionalidades
+
+- `a2147a2` feat: publica release v0.5.0 — Frontend 100% offline (Chart.js, Flatpickr, PDF.js e fontes Outfit/Je... (cleiton)
+- `700662a` feat: torna frontend 100% offline, adiciona sessão HttpOnly, busca Ctrl+K, paginação server-side e build macOS/Windows Code Signing (cleiton)
+- `e667d34` feat: endurece segurança AppSec (chaves fail-closed, cifragem .pfx, rate-limit, revogação JWT e auditor CI) (cleiton)
+- `1d5e6ff` feat: adiciona renderizador offline PDF.js com zoom no visualizador embutido de DANFSe (compatível com Tauri Linux WebKitGTK) (cleiton)
+- `07ede7d` feat: adiciona configuração de SMTP padrão pela interface exclusiva do app Desktop Tauri (cleiton)
+
+### Correções e Estabilidade
+
+- `316374b` fix: corrige atualização nativa no Tauri Desktop (updater 1-clique, download assistido com progresso em Downloads e abertura de links no WebKitGTK) (cleiton)
+
+### Infraestrutura, Build e CI/CD
+
+- `912c9c7` chore: publica release v0.4.2 — Hardening completo de segurança AppSec (chaves fail-closed em servido... (cleiton)
+- `c350931` ci: usa datetime.timezone.utc no publish-updater-manifest (compatível com Python 3.10 no ubuntu-22.04) (cleiton)
+- `c69913a` chore: publica release v0.4.1 — Configuração de SMTP padrão do escritório pela interface exclusiva do... (cleiton)
+- `719d31a` ci: propaga secrets para desktop-installers com secrets: inherit no auto-release (cleiton)
+
+### Documentação
+
+- `9e45060` docs: atualiza documentação completa e README para a v0.5.0 (AppSec, offline, HttpOnly, Ctrl+K, paginação e macOS) (cleiton)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 7 arquivo(s)
+- **CI/CD & Automação**: 4 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 20 arquivo(s)
+- **Documentação**: 6 arquivo(s)
+- **Frontend SPA**: 30 arquivo(s)
+- **Testes Automatizados**: 10 arquivo(s)
+- **Desktop Tauri & Empacotamento**: 7 arquivo(s)
+
 ## v0.5.0 (2026-12-01)
 
 Comparativo a partir de `v0.4.0`.

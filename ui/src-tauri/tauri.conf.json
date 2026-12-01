@@ -8,7 +8,7 @@
   },
   "package": {
     "productName": "NFSe Manager Pro",
-    "version": "0.5.0"
+    "version": "0.5.1"
   },
   "tauri": {
     "allowlist": {
@@ -86,12 +86,16 @@
       "dangerousRemoteDomainIpcAccess": [
         {
           "domain": "localhost",
-          "windows": ["main"],
+          "windows": [
+            "main"
+          ],
           "enableTauriAPI": true
         },
         {
           "domain": "127.0.0.1",
-          "windows": ["main"],
+          "windows": [
+            "main"
+          ],
           "enableTauriAPI": true
         }
       ]
