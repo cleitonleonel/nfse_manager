@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.5.2 (2026-12-01)
+
+Comparativo a partir de `v0.5.1`.
+
+### Destaques
+
+Corrige HTTP 500 opaco no login em servidores com chaves antigas/placeholder (agora HTTP 503 acionável sem commit falso), adiciona diagnóstico de chaves no startup, suporte a rotação sem perda de dados (NFSE_LEGACY_ENCRYPTION_KEY + manage.py generate-keys/rotate-keys) e destaca instalador macOS (.dmg) no README.
+
+### Correções e Estabilidade
+
+- `5631248` fix: trata chaves fracas de servidor com HTTP 503 acionável, suporte a rotação sem perda de dados e badge macOS no README (cleiton)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 2 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 3 arquivo(s)
+- **Documentação**: 1 arquivo(s)
+- **Testes Automatizados**: 1 arquivo(s)
+
 ## v0.5.1 (2026-12-01)
 
 Comparativo a partir de `v0.4.0`.
