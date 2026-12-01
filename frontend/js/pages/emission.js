@@ -1,4 +1,4 @@
-import { api } from '../core/api.js';
+import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
 import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm, uiPrompt, maskCnpj, maskCep, formatCnpj, formatCep, escapeAttr } from '../core/ui.js';
 import { enhanceSelects } from '../core/custom-select.js';
@@ -1509,12 +1509,8 @@ export async function downloadImportTemplate(kind, fmt = 'xlsx') {
     const endpoint = kind === 'customers'
         ? `/api/customers/import/template?format=${encodeURIComponent(fmt)}`
         : `/api/service-items/import/template?format=${encodeURIComponent(fmt)}`;
-    const headers = {};
-    const token = localStorage.getItem('nfse_token');
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
     try {
-        const res = await fetch(endpoint, { headers });
+        const res = await authFetch(endpoint);
         if (!res.ok) {
             throw new Error(await res.text());
         }

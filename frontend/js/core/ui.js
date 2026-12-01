@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from './api.js';
+import { authFetch } from './api.js';
 
 export function formatCnpj(val) {
     const clean = String(val || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 14);
@@ -772,11 +772,7 @@ export async function viewDanfseModal(path, label = 'Visualizar DANFSe') {
     requestAnimationFrame(() => btnDownload?.focus());
 
     try {
-        const headers = {};
-        const token = localStorage.getItem('nfse_token');
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-        const url = `${getApiBaseUrl()}/api/download/file?path=${encodeURIComponent(path)}`;
-        const res = await fetch(url, { headers });
+        const res = await authFetch(`/api/download/file?path=${encodeURIComponent(path)}`);
         if (!res.ok) {
             if (res.status === 401 && window.App?.logout) {
                 closeDanfseModal();

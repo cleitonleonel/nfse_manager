@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=JetBrains+Mono&display=swap');
-
 @import './variables.css';
 @import './base.css';
 @import './layout.css';
@@ -45,3 +43,227 @@
 .flatpickr-day.prevMonthDay, .flatpickr-day.nextMonthDay { color: var(--text3) !important; opacity: 0.5; }
 .numInputWrapper span.arrowUp:after { border-bottom-color: var(--text2) !important; }
 .numInputWrapper span.arrowDown:after { border-top-color: var(--text2) !important; }
+
+/* --- COMMAND PALETTE (Ctrl+K) & TOPBAR SEARCH TRIGGER --- */
+.topbar-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: var(--r);
+  border: 1px solid var(--border);
+  background: var(--bg3);
+  color: var(--text2);
+  font-size: 13px;
+  font-family: var(--sans);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+.topbar-search-btn:hover,
+.topbar-search-btn:focus-visible {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--bg4);
+  outline: none;
+}
+.topbar-search-kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  color: var(--text3);
+}
+@media (max-width: 900px) {
+  .topbar-search-label,
+  .topbar-search-kbd {
+    display: none;
+  }
+}
+
+.cmd-palette-dialog {
+  width: min(620px, calc(100vw - 24px));
+  max-height: min(560px, calc(100vh - 80px));
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  border-radius: 16px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  align-self: flex-start;
+  margin-top: min(10vh, 72px);
+}
+.cmd-palette-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text3);
+}
+.cmd-palette-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 15px;
+  font-family: var(--sans);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+#filter-search {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.cmd-palette-input::placeholder {
+  color: var(--text3);
+}
+.cmd-palette-esc {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  color: var(--text3);
+}
+.cmd-palette-results {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+.cmd-palette-group {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text3);
+  padding: 10px 10px 4px;
+}
+.cmd-palette-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.cmd-palette-item:hover,
+.cmd-palette-item.is-active {
+  background: var(--bg4);
+}
+.cmd-palette-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: var(--bg4);
+}
+.cmd-palette-item-main {
+  min-width: 0;
+  flex: 1;
+}
+.cmd-palette-item-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmd-palette-item-sub {
+  font-size: 12px;
+  color: var(--text2);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmd-palette-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  color: var(--text2);
+}
+.cmd-palette-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text2);
+}
+.cmd-palette-footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg3);
+  font-size: 11.5px;
+  color: var(--text2);
+}
+.cmd-palette-footer kbd {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  margin-right: 4px;
+}
+
+/* --- PAGINATION BAR (INVOICES) --- */
+.pagination-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg2);
+}
+.pagination-info {
+  font-size: 12.5px;
+  color: var(--text2);
+  font-weight: 500;
+}
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pagination-size-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text3);
+  margin-right: 6px;
+}
+.pagination-size-label select {
+  width: auto;
+  min-width: 68px;
+}
+.pagination-page-pill {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  color: var(--text);
+}

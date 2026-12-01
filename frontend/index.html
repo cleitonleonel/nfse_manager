@@ -6,15 +6,15 @@
 <title>NFSe Manager Pro</title>
 <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
 <link rel="alternate icon" href="/favicon.ico?v=2" type="image/x-icon">
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
-<link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css">
-<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
-<script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/pt.js"></script>
-<link rel="stylesheet" href="css/style.css?v=35">
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<script src="vendor/chartjs/chart.umd.min.js"></script>
+<link rel="stylesheet" href="vendor/flatpickr/flatpickr.min.css">
+<link rel="stylesheet" type="text/css" href="vendor/flatpickr/dark.css">
+<script src="vendor/flatpickr/flatpickr.min.js"></script>
+<script src="vendor/flatpickr/pt.js"></script>
+<link rel="stylesheet" href="css/style.css?v=36">
 <script>
-  if (localStorage.getItem('nfse_token')) {
+  if (localStorage.getItem('nfse_token') || localStorage.getItem('nfse_session_active') === '1') {
     document.documentElement.classList.add('auth-checking');
   }
 </script>
@@ -80,6 +80,11 @@
       </div>
       <!-- Hidden input for state logic -->
       <input type="hidden" id="global-client-filter" value="">
+      <button type="button" class="topbar-search-btn" id="btn-open-command-palette" onclick="App.openCommandPalette()" title="Busca rápida global (Ctrl+K)" aria-label="Busca rápida global">
+        <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span class="topbar-search-label">Buscar…</span>
+        <kbd class="topbar-search-kbd">Ctrl K</kbd>
+      </button>
       <div id="sync-indicator" style="display:none; align-items:center; gap:8px; color:var(--accent); font-size:12px; font-weight:600;">
         <div class="loader" style="width:14px; height:14px; border-width:2px;"></div>
         Sincronizando...
@@ -681,6 +686,23 @@
       <div class="auth-footer-hint" id="auth-footer-hint">
         Ainda não tem acesso? <button type="button" class="auth-footer-link" onclick="App.switchAuthTab('register')">Cadastre uma conta</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: COMMAND PALETTE (Ctrl+K) -->
+<div class="modal-overlay" id="modal-command-palette" role="dialog" aria-modal="true" aria-label="Busca rápida global" onclick="if (event.target === this) App.closeCommandPalette()">
+  <div class="cmd-palette-dialog">
+    <div class="cmd-palette-input-wrap">
+      <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="search" id="cmd-palette-input" class="cmd-palette-input" aria-label="Buscar empresa, CNPJ, número da nota, chave, tomador ou tela" placeholder="Buscar empresa, CNPJ, nº da nota, chave, tomador ou tela..." autocomplete="off" oninput="App.onCommandPaletteInput(this.value)">
+      <kbd class="cmd-palette-esc">ESC</kbd>
+    </div>
+    <div class="cmd-palette-results" id="cmd-palette-results" role="listbox" aria-label="Resultados da busca rápida"></div>
+    <div class="cmd-palette-footer">
+      <span><kbd>↑</kbd><kbd>↓</kbd> navegar</span>
+      <span><kbd>Enter</kbd> abrir</span>
+      <span><kbd>Esc</kbd> fechar</span>
     </div>
   </div>
 </div>

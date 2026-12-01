@@ -10,7 +10,7 @@ import datetime
 import os
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
@@ -37,6 +37,60 @@ from app.schemas import (
 from app.services.audit_service import AuditService, get_client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+AUTH_COOKIE_NAME = "nfse_session"
+_SAFE_HTTP_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _is_cookie_secure(request: Request) -> bool:
+    """Determina se o cookie `HttpOnly` deve carregar o atributo `Secure` (HTTPS ou `NFSE_COOKIE_SECURE=1`)."""
+    raw_env = (os.getenv("NFSE_COOKIE_SECURE") or "").strip().lower()
+    if raw_env in {"1", "true", "yes", "on"}:
+        return True
+    if raw_env in {"0", "false", "no", "off"}:
+        return False
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    if proto == "https":
+        return True
+    return str(getattr(request.url, "scheme", "")).lower() == "https"
+
+
+def _should_set_auth_cookie(request: Request) -> bool:
+    """Emite o cookie `HttpOnly` para sessões Web (SPA envia `X-Requested-With` ou já possui cookie de sessão).
+
+    Clientes puramente programáticos (API REST, MCP, CLI) continuam operando stateless com `Bearer`
+    sem poluir cookie jars com sessões implícitas.
+    """
+    if (request.headers.get("x-requested-with") or "").strip():
+        return True
+    if (request.headers.get("x-auth-mode") or "").strip().lower() == "cookie":
+        return True
+    return bool((request.cookies.get(AUTH_COOKIE_NAME) or "").strip())
+
+
+def _set_auth_cookie(response: Response, request: Request, token: str, max_age: int = 86400) -> None:
+    """Define cookie de sessão `HttpOnly; SameSite=Lax` para clientes Web sem expor o JWT ao JavaScript."""
+    if not _should_set_auth_cookie(request):
+        return
+    response.set_cookie(
+        key=AUTH_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        secure=_is_cookie_secure(request),
+        max_age=max_age,
+        path="/",
+    )
+
+
+def _clear_auth_cookie(response: Response, request: Request) -> None:
+    """Remove o cookie de sessão `HttpOnly` do navegador."""
+    response.delete_cookie(
+        key=AUTH_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=_is_cookie_secure(request),
+    )
 
 
 def _rate_limit_config() -> tuple[int, int]:
@@ -73,14 +127,33 @@ def _issue_user_token(user: User, expires_minutes: int = 1440) -> str:
 
 
 def get_current_user(
+    request: Request,
     authorization: Optional[str] = Header(None),
     db: Session = Depends(get_db),
 ) -> User:
-    """Valida o cabeçalho `Authorization: Bearer <token>` e retorna o usuário autenticado."""
-    if not authorization or not authorization.lower().startswith("bearer "):
+    """Valida `Authorization: Bearer <token>` ou cookie `HttpOnly` (`nfse_session`) com proteção anti-CSRF."""
+    token: Optional[str] = None
+    via_cookie = False
+
+    if authorization and authorization.lower().startswith("bearer "):
+        token = authorization.split(" ", 1)[1].strip()
+    elif request is not None:
+        cookie_token = (request.cookies.get(AUTH_COOKIE_NAME) or "").strip()
+        if cookie_token:
+            token = cookie_token
+            via_cookie = True
+
+    if not token:
         raise HTTPException(status_code=401, detail="Token de autenticação não informado.")
 
-    token = authorization.split(" ", 1)[1].strip()
+    # Defesa anti-CSRF para requisições mutáveis autenticadas exclusivamente via cookie HttpOnly
+    if via_cookie and request.method.upper() not in _SAFE_HTTP_METHODS:
+        if not (request.headers.get("x-requested-with") or "").strip():
+            raise HTTPException(
+                status_code=403,
+                detail="Cabeçalho anti-CSRF (X-Requested-With) obrigatório para sessão via cookie.",
+            )
+
     payload = verify_access_token(token)
     if not payload or "sub" not in payload:
         raise HTTPException(status_code=401, detail="Token inválido ou expirado.")
@@ -125,8 +198,8 @@ def auth_status(db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    """Autentica um operador por username ou e-mail e retorna um token JWT (Bearer)."""
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Autentica um operador por username ou e-mail e retorna JWT (Bearer + cookie HttpOnly)."""
     ident = (payload.username or "").strip()
     if not ident or not payload.password:
         raise HTTPException(status_code=400, detail="Informe usuário e senha.")
@@ -218,6 +291,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     user = db.query(User).options(selectinload(User.client_links)).filter(User.id == user.id).first()
 
     token = _issue_user_token(user, expires_minutes=1440)
+    _set_auth_cookie(response, request, token, max_age=86400)
     return TokenResponse(
         access_token=token,
         token_type="bearer",
@@ -227,7 +301,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
 
 
 @router.post("/register", response_model=TokenResponse)
-def register_user(payload: UserRegister, request: Request, db: Session = Depends(get_db)):
+def register_user(payload: UserRegister, request: Request, response: Response, db: Session = Depends(get_db)):
     """Cadastra um novo operador e já retorna um token JWT autenticado.
 
     O primeiro operador cadastrado no sistema recebe automaticamente o papel `admin`;
@@ -299,6 +373,7 @@ def register_user(payload: UserRegister, request: Request, db: Session = Depends
     new_user = db.query(User).options(selectinload(User.client_links)).filter(User.id == new_user.id).first()
 
     token = _issue_user_token(new_user, expires_minutes=1440)
+    _set_auth_cookie(response, request, token, max_age=86400)
     return TokenResponse(
         access_token=token,
         token_type="bearer",
@@ -313,13 +388,28 @@ def get_me(current_user: User = Depends(get_current_user)):
     return current_user
 
 
+@router.post("/logout")
+def logout_session(request: Request, response: Response):
+    """Encerra a sessão Web atual removendo o cookie `HttpOnly` (`nfse_session`), com proteção anti-CSRF."""
+    if (request.cookies.get(AUTH_COOKIE_NAME) or "").strip() and not (
+        request.headers.get("x-requested-with") or ""
+    ).strip():
+        raise HTTPException(
+            status_code=403,
+            detail="Cabeçalho anti-CSRF (X-Requested-With) obrigatório para encerrar sessão via cookie.",
+        )
+    _clear_auth_cookie(response, request)
+    return {"message": "Sessão encerrada com sucesso."}
+
+
 @router.post("/logout-all")
 def logout_all_sessions(
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Revoga imediatamente todos os tokens JWT ativos do operador autenticado."""
+    """Revoga imediatamente todos os tokens JWT ativos do operador autenticado e limpa o cookie HttpOnly."""
     current_user.token_version = int(getattr(current_user, "token_version", None) or 1) + 1
     db.add(current_user)
     AuditService.record(
@@ -334,6 +424,7 @@ def logout_all_sessions(
         commit=False,
     )
     db.commit()
+    _clear_auth_cookie(response, request)
     return {"message": "Todas as sessões ativas foram encerradas com sucesso."}
 
 
@@ -341,6 +432,7 @@ def logout_all_sessions(
 def change_password(
     payload: ChangePasswordRequest,
     request: Request,
+    response: Response,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -379,6 +471,7 @@ def change_password(
     )
     db.commit()
     new_token = _issue_user_token(current_user, expires_minutes=1440)
+    _set_auth_cookie(response, request, new_token, max_age=86400)
     return {
         "message": "Senha alterada com sucesso.",
         "access_token": new_token,

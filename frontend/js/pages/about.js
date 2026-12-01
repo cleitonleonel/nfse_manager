@@ -1,4 +1,4 @@
-import { api, getApiBaseUrl } from '../core/api.js';
+import { api, authFetch, getApiBaseUrl } from '../core/api.js';
 import { showTaskToast, setTaskProgress, completeTaskToast, failTaskToast, uiAlert, uiConfirm, escapeAttr } from '../core/ui.js';
 import { state } from '../core/state.js';
 
@@ -45,7 +45,7 @@ function renderReleaseAssetsFallback(res) {
     if (assets.length > 0) {
         linksHtml = `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">` +
             assets.map(a => {
-                const badge = a.platform === 'windows' ? 'Windows' : 'Linux';
+                const badge = a.platform === 'windows' ? 'Windows' : (a.platform === 'macos' ? 'macOS' : 'Linux');
                 return `<a class="btn btn-secondary btn-sm" href="${escapeAttr(a.download_url)}" target="_blank" rel="noopener noreferrer">${badge}: ${escapeAttr(a.name)}${formatMb(a.size)}</a>`;
             }).join('') +
             `</div>`;
@@ -653,15 +653,10 @@ export async function downloadSystemBackup() {
     const orig = btn ? btn.innerText : 'Baixar Backup (.zip)';
     if (btn) { btn.disabled = true; btn.innerText = 'Gerando backup...'; }
 
-    const headers = {};
-    const token = localStorage.getItem('nfse_token');
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
     try {
         showTaskToast('Backup do Sistema', 'Compactando banco de dados e certificados A1...', { autoProgress: true });
-        const res = await fetch(`${getApiBaseUrl()}/api/system/backup?include_certs=true`, {
+        const res = await authFetch('/api/system/backup?include_certs=true', {
             method: 'POST',
-            headers,
         });
         if (!res.ok) {
             let errMsg = await res.text();

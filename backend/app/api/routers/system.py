@@ -359,7 +359,7 @@ async def send_support_message(
 
 
 def _extract_installer_assets(release_data: dict) -> list[dict]:
-    """Filtra os assets de instaladores desktop (.exe, .msi, .AppImage, .deb) da release GitHub."""
+    """Filtra os assets de instaladores desktop (.exe, .msi, .AppImage, .deb, .dmg) da release GitHub."""
     raw_assets = release_data.get("assets") or []
     result = []
     for asset in raw_assets:
@@ -373,6 +373,8 @@ def _extract_installer_assets(release_data: dict) -> list[dict]:
             platform = "windows"
         elif lower.endswith(".appimage") or lower.endswith(".deb"):
             platform = "linux"
+        elif lower.endswith(".dmg"):
+            platform = "macos"
         if not platform:
             continue
         result.append(

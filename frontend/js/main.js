@@ -1,10 +1,11 @@
-import { api, getApiBaseUrl, setApiBaseUrl } from './core/api.js';
+import { api, getApiBaseUrl, setApiBaseUrl, hasStoredSession, saveAuthSession, updateAuthTokenIfApplicable, clearAuthSession } from './core/api.js';
 import { state } from './core/state.js';
 import { maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, initSidebarState, toggleSidebar, hideTaskToast, uiConfirm, uiAlert, completeTaskToast, viewDanfseModal, closeDanfseModal, danfseZoom } from './core/ui.js';
+import { initCommandPalette, openCommandPalette, closeCommandPalette, onCommandPaletteInput } from './core/command-palette.js';
 import { showPage } from './core/router.js';
 import { loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport, setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues } from './pages/dashboard.js';
 import { loadClients, renderClients, editClient, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey, toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar } from './pages/clients.js';
-import { loadInvoices, setFilterType, toggleSelectAll, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, loadCompetenciaReport, downloadCompetenciaReport, refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices, toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth } from './pages/invoices.js';
+import { loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, loadCompetenciaReport, downloadCompetenciaReport, refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices, toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth } from './pages/invoices.js';
 import { sendSupportMessage, checkUpdates, initAbout, initHelpPage, startUpdateDownload, applyDownloadedUpdate, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs, downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig } from './pages/about.js';
 import { loadUsers, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator, toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser, filterOperatorClientsList, toggleAllOperatorClients, loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage } from './pages/users.js';
 import {
@@ -54,6 +55,7 @@ window.App = {
     // UI
     maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, toggleSidebar, hideTaskToast,
     viewDanfseModal, closeDanfseModal, danfseZoom,
+    openCommandPalette, closeCommandPalette, onCommandPaletteInput,
     
     // Dashboard
     loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport,
@@ -64,7 +66,7 @@ window.App = {
     toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar,
     
     // Invoices
-    loadInvoices, setFilterType, toggleSelectAll, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, loadCompetenciaReport, downloadCompetenciaReport,
+    loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, loadCompetenciaReport, downloadCompetenciaReport,
     syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt,
     refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices,
     toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth,
@@ -215,8 +217,7 @@ window.App = {
     },
 
     async completeAuthSuccess(res) {
-        localStorage.setItem('nfse_token', res.access_token);
-        localStorage.setItem('nfse_user', JSON.stringify(res.user));
+        saveAuthSession(res);
         this.setAuthNotice(null, '');
         document.documentElement.classList.remove('auth-checking');
         document.body.classList.add('is-authenticated');
@@ -297,8 +298,10 @@ window.App = {
             });
             if (!confirmed) return;
         }
-        localStorage.removeItem('nfse_token');
-        localStorage.removeItem('nfse_user');
+        try {
+            await this.api('/auth/logout', 'POST');
+        } catch (_) {}
+        clearAuthSession();
         this.showAuthScreen('login');
         if (silent) {
             this.setAuthNotice('info', 'Sua sessão expirou. Faça login novamente para continuar.');
@@ -311,9 +314,8 @@ window.App = {
         const roleBadge = document.getElementById('auth-topbar-role');
         const navUsers = document.getElementById('nav-users');
         if (!lbl || !pill) return;
-        const token = localStorage.getItem('nfse_token');
         const rawUser = localStorage.getItem('nfse_user');
-        if (token && rawUser) {
+        if (hasStoredSession() && rawUser) {
             try {
                 const u = JSON.parse(rawUser);
                 const isAdmin = u.role === 'admin';
@@ -409,7 +411,7 @@ window.App = {
                 new_password: newPassword,
             });
             if (res && res.access_token) {
-                localStorage.setItem('nfse_token', res.access_token);
+                updateAuthTokenIfApplicable(res.access_token);
             }
             ['prof-current-pwd', 'prof-new-pwd', 'prof-confirm-pwd'].forEach(id => {
                 const el = document.getElementById(id);
@@ -478,8 +480,7 @@ window.App = {
 
         if (document.body.classList.contains('is-authenticated')) {
             if (prev !== saved) {
-                localStorage.removeItem('nfse_token');
-                localStorage.removeItem('nfse_user');
+                clearAuthSession();
                 window.location.reload();
                 return;
             }
@@ -506,7 +507,7 @@ window.App = {
         this.loadDashboardChart(this.chartPeriod);
         this.loadRanking();
         if (this.activePage === 'invoices') {
-            this.loadInvoices();
+            this.loadInvoices(1);
         }
         if (this.activePage === 'emission') {
             this.initEmissionPage();
@@ -541,8 +542,9 @@ window.App = {
             }
         });
 
-        const token = localStorage.getItem('nfse_token');
-        if (!token) {
+        initCommandPalette();
+
+        if (!hasStoredSession()) {
             await this.showAuthScreen();
             return;
         }
@@ -555,8 +557,7 @@ window.App = {
             this.updateAuthTopbar();
             await this.startAuthenticatedApp();
         } catch (_) {
-            localStorage.removeItem('nfse_token');
-            localStorage.removeItem('nfse_user');
+            clearAuthSession();
             await this.showAuthScreen('login');
         }
     }

@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from './api.js';
+import { authFetch } from './api.js';
 
 const DB_NAME = 'nfse_local_mirror_db';
 const STORE_NAME = 'handles';
@@ -237,9 +237,6 @@ export async function mirrorInvoicesToLocalDir(invoices, options = {}) {
         return { written: 0, existing: 0, failed: 0, total: 0, folderName: handle.name || '' };
     }
 
-    const token = localStorage.getItem('nfse_token');
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-
     let written = 0;
     let existing = 0;
     let failed = 0;
@@ -254,8 +251,7 @@ export async function mirrorInvoicesToLocalDir(invoices, options = {}) {
             if (!overwrite && (await localFileAlreadyExists(targetDir, filename))) {
                 existing += 1;
             } else {
-                const url = `${getApiBaseUrl()}/api/download/file?path=${encodeURIComponent(item.raw)}`;
-                const res = await fetch(url, { headers });
+                const res = await authFetch(`/api/download/file?path=${encodeURIComponent(item.raw)}`);
                 if (!res.ok) {
                     failed += 1;
                 } else {

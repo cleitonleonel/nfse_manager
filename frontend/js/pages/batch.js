@@ -1,4 +1,4 @@
-import { api } from '../core/api.js';
+import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
 import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm } from '../core/ui.js';
 
@@ -35,10 +35,7 @@ function escapeHtml(txt) {
 }
 
 async function fetchDownloadWithAuth(url, filename) {
-    const headers = {};
-    const token = localStorage.getItem('nfse_token');
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-    const res = await fetch(url, { headers });
+    const res = await authFetch(url);
     if (!res.ok) throw new Error(await res.text());
     const blob = await res.blob();
     const objUrl = URL.createObjectURL(blob);

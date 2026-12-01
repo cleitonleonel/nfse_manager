@@ -30,6 +30,7 @@ PUBLIC_ROUTE_ALLOWLIST = {
     ("GET", "/api/auth/status"),
     ("POST", "/api/auth/login"),
     ("POST", "/api/auth/register"),
+    ("POST", "/api/auth/logout"),
 }
 
 SENSITIVE_FIELD_NAMES = {

@@ -415,3 +415,187 @@ def test_security_headers_and_non_wildcard_cors(monkeypatch):
     # Token JWT forjado com chave antiga conhecida é rejeitado
     forged = create_access_token({"sub": "admin", "role": "admin"})
     assert forged.count(".") == 2
+
+
+# ==============================================================================
+# 6. Sessão Web via Cookie HttpOnly + Anti-CSRF + Paginação + Busca Ctrl+K + Offline
+# ==============================================================================
+
+
+@pytest.mark.real_auth
+def test_httponly_cookie_session_csrf_protection_and_logout():
+    _reset_users_and_clients()
+    create_admin_user("adm_cookie", "adm_cookie@empresa.com.br", "AdminForte123")
+
+    with TestClient(app) as c:
+        # Login vindo da SPA Web (X-Requested-With) define cookie HttpOnly nfse_session com SameSite=lax
+        r_login = c.post(
+            "/api/auth/login",
+            json={"username": "adm_cookie", "password": "AdminForte123"},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert r_login.status_code == 200
+        set_cookie = r_login.headers.get("set-cookie", "")
+        assert "nfse_session=" in set_cookie
+        assert "httponly" in set_cookie.lower()
+        assert "samesite=lax" in set_cookie.lower()
+
+        # GET autenticado apenas via cookie HttpOnly (sem header Authorization) -> 200
+        r_me = c.get("/api/auth/me")
+        assert r_me.status_code == 200
+        assert r_me.json()["username"] == "adm_cookie"
+
+        # Requisição mutável via cookie SEM cabeçalho anti-CSRF X-Requested-With -> 403
+        r_csrf_block = c.post("/api/auth/logout-all")
+        assert r_csrf_block.status_code == 403
+
+        # Requisição mutável via cookie COM X-Requested-With -> 200 e revoga sessão
+        r_csrf_ok = c.post("/api/auth/logout-all", headers={"X-Requested-With": "XMLHttpRequest"})
+        assert r_csrf_ok.status_code == 200
+        assert c.get("/api/auth/me").status_code == 401
+
+        # Novo login + POST /api/auth/logout limpa o cookie
+        r_login2 = c.post(
+            "/api/auth/login",
+            json={"username": "adm_cookie", "password": "AdminForte123"},
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+        assert r_login2.status_code == 200
+        r_logout = c.post("/api/auth/logout", headers={"X-Requested-With": "XMLHttpRequest"})
+        assert r_logout.status_code == 200
+        assert c.get("/api/auth/me").status_code == 401
+
+
+@pytest.mark.real_auth
+def test_invoices_paged_and_global_quick_search_with_rbac_isolation():
+    from app.models import Customer
+
+    _reset_users_and_clients()
+    create_admin_user("adm_search", "adm_search@empresa.com.br", "AdminForte123")
+    adm_headers = {"Authorization": f"Bearer {_login('adm_search', 'AdminForte123')['access_token']}"}
+
+    db = SessionLocal()
+    try:
+        cli_a = Client(cnpj="11111111000101", razao_social="Alpha Contabilidade LTDA")
+        cli_b = Client(cnpj="22222222000102", razao_social="Beta Segredos LTDA")
+        db.add_all([cli_a, cli_b])
+        db.flush()
+        for idx in range(1, 6):
+            db.add(
+                Invoice(
+                    client_id=cli_a.id,
+                    numero=str(100 + idx),
+                    chave=f"{100 + idx:050d}",
+                    tipo="emitidas",
+                    status="cancelada" if idx == 5 else "autorizada",
+                    valor=float(idx * 100),
+                    tomador_nome=f"Tomador Alpha {idx}",
+                    tomador_documento=f"3333333300010{idx}",
+                )
+            )
+        for idx in range(1, 4):
+            db.add(
+                Invoice(
+                    client_id=cli_b.id,
+                    numero=str(200 + idx),
+                    chave=f"{200 + idx:050d}",
+                    tipo="emitidas",
+                    status="autorizada",
+                    valor=float(idx * 500),
+                    tomador_nome=f"Tomador Beta {idx}",
+                    tomador_documento=f"4444444400010{idx}",
+                )
+            )
+        db.add(Customer(client_id=cli_a.id, documento="33333333000101", razao_social="Cliente Recorrente Alpha"))
+        db.add(Customer(client_id=cli_b.id, documento="44444444000101", razao_social="Cliente Secreto Beta"))
+        db.commit()
+        cli_a_id = cli_a.id
+    finally:
+        db.close()
+
+    # Cria operador vinculado apenas à Empresa A
+    r_op = client.post(
+        "/api/auth/users",
+        headers=adm_headers,
+        json={
+            "username": "op_alpha",
+            "password": "OperForte123",
+            "role": "operador",
+            "client_ids": [cli_a_id],
+        },
+    )
+    assert r_op.status_code == 200
+    op_headers = {"Authorization": f"Bearer {_login('op_alpha', 'OperForte123')['access_token']}"}
+
+    # 1. Admin pagina todas as 8 notas (page_size=3 -> 3 páginas)
+    r_p1 = client.get("/api/invoices/paged", headers=adm_headers, params={"page": 1, "page_size": 3})
+    assert r_p1.status_code == 200
+    d1 = r_p1.json()
+    assert d1["total"] == 8
+    assert d1["total_pages"] == 3
+    assert len(d1["items"]) == 3
+    assert r_p1.headers.get("x-total-count") == "8"
+
+    # Filtro por status e termo q
+    r_canc = client.get("/api/invoices/paged", headers=adm_headers, params={"status": "cancelada"})
+    assert r_canc.status_code == 200 and r_canc.json()["total"] == 1
+    r_q = client.get("/api/invoices/paged", headers=adm_headers, params={"q": "Tomador Alpha 3"})
+    assert r_q.status_code == 200 and r_q.json()["total"] == 1
+
+    # 2. Operador só enxerga as 5 notas da Empresa A na paginação
+    r_op_pg = client.get("/api/invoices/paged", headers=op_headers, params={"page": 1, "page_size": 10})
+    assert r_op_pg.status_code == 200
+    assert r_op_pg.json()["total"] == 5
+    assert all(item["client_id"] == cli_a_id for item in r_op_pg.json()["items"])
+
+    # 3. Busca rápida global Ctrl+K respeita RBAC (operador NÃO vê nada de Beta)
+    r_srch_op = client.get("/api/search/quick", headers=op_headers, params={"q": "Beta"})
+    assert r_srch_op.status_code == 200
+    s_op = r_srch_op.json()
+    assert s_op["clients"] == []
+    assert s_op["invoices"] == []
+    assert s_op["customers"] == []
+
+    r_srch_alpha = client.get("/api/search/quick", headers=op_headers, params={"q": "Alpha"})
+    assert r_srch_alpha.status_code == 200
+    s_alpha = r_srch_alpha.json()
+    assert len(s_alpha["clients"]) == 1
+    assert len(s_alpha["invoices"]) >= 1
+    assert len(s_alpha["customers"]) == 1
+
+
+def test_frontend_is_100_percent_offline_and_macos_dmg_asset_supported():
+    from app.api.routers.system import _extract_installer_assets
+
+    root = Path(__file__).resolve().parents[1]
+    index_html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
+    style_css = (root / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
+    assert "cdn.jsdelivr.net" not in index_html
+    assert "fonts.googleapis.com" not in index_html
+    assert "fonts.googleapis.com" not in style_css
+    assert "npmcdn.com" not in index_html
+
+    for rel in (
+        "frontend/vendor/chartjs/chart.umd.min.js",
+        "frontend/vendor/flatpickr/flatpickr.min.js",
+        "frontend/vendor/flatpickr/flatpickr.min.css",
+        "frontend/vendor/flatpickr/dark.css",
+        "frontend/vendor/flatpickr/pt.js",
+        "frontend/vendor/fonts/fonts.css",
+        "frontend/vendor/pdfjs/pdf.min.js",
+        "frontend/vendor/pdfjs/pdf.worker.min.js",
+        "ui/src-tauri/icons/icon.icns",
+    ):
+        assert (root / rel).is_file(), f"Asset offline ausente: {rel}"
+
+    extracted = _extract_installer_assets(
+        {
+            "assets": [
+                {"name": "NFSe_0.4.2_x64-setup.exe", "size": 1000, "browser_download_url": "https://ex/a.exe"},
+                {"name": "nfse_0.4.2_amd64.deb", "size": 2000, "browser_download_url": "https://ex/a.deb"},
+                {"name": "NFSe_0.4.2_aarch64.dmg", "size": 3000, "browser_download_url": "https://ex/a.dmg"},
+            ]
+        }
+    )
+    platforms = {item["platform"] for item in extracted}
+    assert platforms == {"windows", "linux", "macos"}

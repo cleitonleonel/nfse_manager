@@ -1,17 +1,17 @@
-name: Desktop Installers (Windows & Linux)
+name: Desktop Installers (Windows, Linux & macOS)
 
 on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Tag da Release (ex: v0.4.0) para anexar os instaladores"
+        description: "Tag da Release (ex: v0.4.2) para anexar os instaladores"
         required: false
         type: string
         default: ""
   workflow_call:
     inputs:
       tag_name:
-        description: "Tag da Release (ex: v0.4.0)"
+        description: "Tag da Release (ex: v0.4.2)"
         required: false
         type: string
         default: ""
@@ -45,6 +45,12 @@ jobs:
               ui/src-tauri/target/release/bundle/nsis/*.exe
               ui/src-tauri/target/release/bundle/nsis/*.nsis.zip
               ui/src-tauri/target/release/bundle/nsis/*.nsis.zip.sig
+          - os: macos-latest
+            platform: macos
+            bundle_glob: |
+              ui/src-tauri/target/release/bundle/dmg/*.dmg
+              ui/src-tauri/target/release/bundle/macos/*.app.tar.gz
+              ui/src-tauri/target/release/bundle/macos/*.app.tar.gz.sig
 
     runs-on: ${{ matrix.os }}
 
@@ -88,8 +94,8 @@ jobs:
           poetry config virtualenvs.create false
           poetry install --only main --no-root
 
-      - name: Build sidecar (Linux)
-        if: matrix.platform == 'linux'
+      - name: Build sidecar (Linux / macOS)
+        if: matrix.platform == 'linux' || matrix.platform == 'macos'
         run: |
           chmod +x ui/build_sidecar.sh ui/release.sh
           ./ui/build_sidecar.sh
@@ -99,6 +105,37 @@ jobs:
         shell: pwsh
         run: |
           ./ui/build_sidecar.ps1
+
+      - name: Configure Windows Code Signing (when secrets are present)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERT_PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_B64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $certB64 = $env:WINDOWS_CERT_PFX_B64
+          $certPwd = $env:WINDOWS_CERT_PASSWORD
+          if ([string]::IsNullOrWhiteSpace($certB64) -or [string]::IsNullOrWhiteSpace($certPwd)) {
+            Write-Host "Secrets WINDOWS_CERT_PFX_B64 / WINDOWS_CERT_PASSWORD ausentes: build Windows seguirá sem Code Signing (SmartScreen padrão)."
+            exit 0
+          }
+          $pfxPath = Join-Path $env:RUNNER_TEMP "win_codesign.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($certB64.Trim()))
+          $secPwd = ConvertTo-SecureString -String $certPwd -Force -AsPlainText
+          $imported = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $secPwd
+          Remove-Item -Force $pfxPath -ErrorAction SilentlyContinue
+          $leafCert = $imported | Where-Object { $_.HasPrivateKey } | Select-Object -First 1
+          if (-not $leafCert) { $leafCert = $imported | Select-Object -First 1 }
+          $thumb = [string]$leafCert.Thumbprint
+          $tsUrl = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_TIMESTAMP_URL)) { "http://timestamp.digicert.com" } else { $env:WINDOWS_TIMESTAMP_URL.Trim() }
+          $cfgPath = "ui/src-tauri/tauri.conf.json"
+          $cfg = Get-Content -Raw -Encoding UTF8 $cfgPath | ConvertFrom-Json
+          $cfg.tauri.bundle.windows | Add-Member -NotePropertyName "certificateThumbprint" -NotePropertyValue $thumb -Force
+          $cfg.tauri.bundle.windows | Add-Member -NotePropertyName "digestAlgorithm" -NotePropertyValue "sha256" -Force
+          $cfg.tauri.bundle.windows | Add-Member -NotePropertyName "timestampUrl" -NotePropertyValue $tsUrl -Force
+          $cfg | ConvertTo-Json -Depth 20 | Set-Content -Encoding UTF8 $cfgPath
+          Write-Host "Windows Code Signing ativado com sucesso (thumbprint configurado)."
 
       - name: Configure signed Tauri Updater (when secrets are present)
         id: updater_cfg
@@ -193,6 +230,8 @@ jobs:
               lower = fname.lower()
               if lower.endswith(".appimage.tar.gz"):
                   platforms["linux-x86_64"] = {"signature": sig_content, "url": url}
+              elif lower.endswith(".app.tar.gz"):
+                  platforms["darwin-aarch64"] = {"signature": sig_content, "url": url}
               elif lower.endswith(".nsis.zip"):
                   # Prioriza NSIS (.nsis.zip) de forma determinística no Windows
                   platforms["windows-x86_64"] = {"signature": sig_content, "url": url}

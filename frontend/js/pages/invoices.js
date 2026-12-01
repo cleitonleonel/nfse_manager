@@ -1,4 +1,4 @@
-import { api, getApiBaseUrl } from '../core/api.js';
+import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
 import { showTaskToast, setTaskProgress, completeTaskToast, failTaskToast, hideTaskToast, uiAlert, uiConfirm, uiPrompt, escapeAttr, renderInvoiceFileButtons, renderInvoiceSummaryCells } from '../core/ui.js';
 import {
@@ -11,6 +11,12 @@ import {
 
 let progressCloseTimer = null;
 let loadedInvoicesCache = [];
+let invoicesCurrentPage = 1;
+let invoicesPageSize = 50;
+let invoicesTotalPages = 1;
+let invoicesTotalCount = 0;
+let invoiceSearchTimer = null;
+let invoicesRequestSeq = 0;
 let compPickerYear = new Date().getFullYear();
 let compPickerOutsideBound = false;
 
@@ -113,14 +119,8 @@ function extractDownloadFilename(contentDisposition, fallbackPath) {
 
 export async function triggerDownload(path) {
     if (!path) return;
-    const token = localStorage.getItem('nfse_token');
-    const headers = {};
-    if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-    }
-    const url = `${getApiBaseUrl()}/api/download/file?path=${encodeURIComponent(path)}`;
     try {
-        const res = await fetch(url, { headers });
+        const res = await authFetch(`/api/download/file?path=${encodeURIComponent(path)}`);
         if (!res.ok) {
             if (res.status === 401 && window.App && window.App.logout) {
                 window.App.logout(true);
@@ -193,38 +193,111 @@ function syncClearInvoicesVisibility() {
     btn.style.display = isAdmin ? 'inline-flex' : 'none';
 }
 
-export async function loadInvoices() {
+function renderInvoicesPagination() {
+    const bar = document.getElementById('invoices-pagination');
+    const info = document.getElementById('invoices-pagination-info');
+    const label = document.getElementById('invoices-page-label');
+    const btnPrev = document.getElementById('btn-inv-prev');
+    const btnNext = document.getElementById('btn-inv-next');
+    const sizeSel = document.getElementById('invoices-page-size');
+    if (!bar) return;
+
+    if (invoicesTotalCount === 0) {
+        bar.style.display = 'none';
+        return;
+    }
+    bar.style.display = 'flex';
+    const startIdx = (invoicesCurrentPage - 1) * invoicesPageSize + 1;
+    const endIdx = Math.min(invoicesCurrentPage * invoicesPageSize, invoicesTotalCount);
+    if (info) {
+        info.textContent = `Mostrando ${startIdx}–${endIdx} de ${invoicesTotalCount} nota(s)`;
+    }
+    if (label) {
+        label.textContent = `${invoicesCurrentPage} / ${invoicesTotalPages}`;
+    }
+    if (btnPrev) btnPrev.disabled = invoicesCurrentPage <= 1;
+    if (btnNext) btnNext.disabled = invoicesCurrentPage >= invoicesTotalPages;
+    if (sizeSel && String(sizeSel.value) !== String(invoicesPageSize)) {
+        sizeSel.value = String(invoicesPageSize);
+    }
+}
+
+export function debouncedInvoiceSearch() {
+    clearTimeout(invoiceSearchTimer);
+    invoiceSearchTimer = setTimeout(() => {
+        loadInvoices(1);
+    }, 260);
+}
+
+export function changeInvoicePage(delta) {
+    const target = invoicesCurrentPage + Number(delta || 0);
+    if (target < 1 || target > invoicesTotalPages) return;
+    loadInvoices(target);
+}
+
+export function changeInvoicePageSize(rawSize) {
+    const parsed = parseInt(rawSize, 10);
+    if (!Number.isFinite(parsed) || parsed < 10) return;
+    invoicesPageSize = Math.min(200, parsed);
+    loadInvoices(1);
+}
+
+export async function loadInvoices(page = null) {
     const tbody = document.getElementById('invoices-table-body');
     if (!tbody) return;
+    if (page !== null && Number.isFinite(Number(page))) {
+        invoicesCurrentPage = Math.max(1, Number(page));
+    }
     syncClearInvoicesVisibility();
     syncCompMonthLabel();
-    
+
     const typeEl = document.getElementById('filter-type');
     const type = typeEl ? typeEl.value : 'emitidas';
     const clientId = state.getGlobalClientId();
-    
+
     const dataInicio = document.getElementById('filter-start')?.value || '';
     const dataFim = document.getElementById('filter-end')?.value || '';
-    
-    let url = `/invoices?tipo=${type}&data_inicio=${dataInicio}&data_fim=${dataFim}`;
-    if (clientId) url += `&client_id=${clientId}`;
-    
+    const searchQ = (document.getElementById('filter-search')?.value || '').trim();
+    const statusFilter = (document.getElementById('filter-status')?.value || '').trim();
+
+    const qs = new URLSearchParams({
+        tipo: type,
+        data_inicio: dataInicio,
+        data_fim: dataFim,
+        page: String(invoicesCurrentPage),
+        page_size: String(invoicesPageSize),
+    });
+    if (clientId) qs.set('client_id', String(clientId));
+    if (searchQ) qs.set('q', searchQ);
+    if (statusFilter) qs.set('status', statusFilter);
+
+    const reqSeq = ++invoicesRequestSeq;
     try {
-        const invoices = await api(url);
-        loadedInvoicesCache = Array.isArray(invoices) ? invoices : [];
-        const fmt = v => new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'}).format(v);
+        const res = await api(`/invoices/paged?${qs.toString()}`);
+        if (reqSeq !== invoicesRequestSeq) return;
+        const items = Array.isArray(res?.items) ? res.items : (Array.isArray(res) ? res : []);
+        loadedInvoicesCache = items;
+        invoicesTotalCount = Number(res?.total ?? items.length);
+        invoicesTotalPages = Math.max(1, Number(res?.total_pages ?? 1));
+        invoicesCurrentPage = Math.min(Math.max(1, Number(res?.page ?? invoicesCurrentPage)), invoicesTotalPages);
+
+        const fmt = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v);
         refreshLocalMirrorBar();
+        renderInvoicesPagination();
+
+        const chkAll = document.getElementById('check-all');
+        if (chkAll) chkAll.checked = false;
 
         if (loadedInvoicesCache.length === 0) {
             tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg><div class="empty-state-title">Nenhuma nota encontrada</div></div></td></tr>`;
             return;
         }
-        
+
         tbody.innerHTML = loadedInvoicesCache.map(i => renderInvoiceRow(i, fmt)).join('');
         initDatePickers();
         loadCompetenciaReport();
     } catch (e) {
-        console.error("Erro ao carregar notas:", e);
+        console.error('Erro ao carregar notas:', e);
     }
 }
 
@@ -235,7 +308,7 @@ function initDatePickers() {
         locale: "pt",
         disableMobile: true,
         onChange: function() {
-            loadInvoices();
+            loadInvoices(1);
         }
     };
     
@@ -280,7 +353,7 @@ export function setFilterType(val, text) {
     if (btnSpan) btnSpan.innerText = text;
     
     document.querySelectorAll('.dropdown-menu.show').forEach(m => m.classList.remove('show'));
-    loadInvoices();
+    loadInvoices(1);
 }
 
 export function toggleSelectAll(cb) {
@@ -602,12 +675,8 @@ export async function downloadCompetenciaReport(fmt = 'xlsx') {
     const qs = new URLSearchParams({ competencia, format: fmt });
     if (clientId) qs.set('client_id', String(clientId));
 
-    const headers = {};
-    const token = localStorage.getItem('nfse_token');
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
     try {
-        const res = await fetch(`${getApiBaseUrl()}/api/reports/competencia?${qs.toString()}`, { headers });
+        const res = await authFetch(`/api/reports/competencia?${qs.toString()}`);
         if (!res.ok) throw new Error(await res.text());
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);

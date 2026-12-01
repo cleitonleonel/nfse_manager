@@ -1,4 +1,4 @@
-import { api, getApiBaseUrl } from '../core/api.js';
+import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
 import { escapeAttr, failTaskToast, renderInvoiceFileButtons, renderInvoiceSummaryCells, uiAlert } from '../core/ui.js';
 
@@ -419,12 +419,8 @@ export async function exportReport(format) {
     });
     if (clientId) qs.set('client_id', String(clientId));
 
-    const headers = {};
-    const token = localStorage.getItem('nfse_token');
-    if (token) headers['Authorization'] = `Bearer ${token}`;
-
     try {
-        const res = await fetch(`${getApiBaseUrl()}/api/reports/export?${qs.toString()}`, { headers });
+        const res = await authFetch(`/api/reports/export?${qs.toString()}`);
         if (!res.ok) {
             if (res.status === 401 && window.App && window.App.logout) {
                 window.App.logout(true);

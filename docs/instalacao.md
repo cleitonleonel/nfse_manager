@@ -47,6 +47,7 @@ cp .env.example .env
 | `NFSE_MIN_PASSWORD_LENGTH` | `8` | Tamanho mínimo de senha de operadores (piso 8) |
 | `NFSE_AUTH_RATE_LIMIT_MAX` | `10` (janela `300s`) | Proteção anti-força bruta (HTTP `429`) em login/registro |
 | `NFSE_ALLOW_PRIVATE_SMTP` | `0` | Bloqueia SSRF em `smtp_host` apontando para loopback/rede privada (`1` libera relay interno) |
+| `NFSE_COOKIE_SECURE` | Auto (`1` em HTTPS, `0` em HTTP local) | Força o atributo `Secure` no cookie `HttpOnly` de sessão Web (`nfse_session`) |
 | `NFSE_DISABLE_SELF_UPDATE` | `1` no Docker/frozen (`0` local) | Desabilita auto-atualização via GitHub na UI (`403`) em servidores gerenciados / WTS |
 | `DEFAULT_SMTP_*` | Vazio (`PORT=587`, `TLS=1`) | Credenciais SMTP padrão do sistema (envio de NFS-e sem SMTP próprio e notificações de suporte) |
 | `SUPPORT_EMAIL_TO` | `cleiton.leonel@gmail.com` | Destinatário das mensagens enviadas pelo formulário de Suporte & Feedback |
@@ -132,3 +133,20 @@ poetry run mkdocs serve -a 127.0.0.1:8001
 # Gerar site estático na pasta site/
 poetry run mkdocs build --strict
 ```
+
+
+---
+
+## 6. Instaladores Desktop (Windows, Linux & macOS) e Code Signing
+
+O workflow [`.github/workflows/desktop-installers.yml`](https://github.com/cleitonleonel/nfse_manager/blob/master/.github/workflows/desktop-installers.yml) compila automaticamente a cada tag `v*` os instaladores nativos Tauri + sidecar Python 100% offline:
+
+- **Windows (`x86_64`):** `.exe` (NSIS) e `.msi` (WiX)
+- **Linux (`x86_64`):** `.deb` e `.AppImage`
+- **macOS (`aarch64`):** `.dmg` e `.app.tar.gz` (com `latest.json` do updater)
+
+Para ativar **Code Signing no Windows** (eliminando o aviso do SmartScreen *"Editor desconhecido"*), basta cadastrar os seguintes *Secrets* no repositório GitHub (quando ausentes, o build segue normalmente sem assinatura):
+
+- `WINDOWS_CERT_PFX_B64`: arquivo `.pfx` do certificado EV/OV codificado em Base64;
+- `WINDOWS_CERT_PASSWORD`: senha do certificado `.pfx`;
+- `WINDOWS_TIMESTAMP_URL` *(opcional)*: servidor TSA RFC 3161 (padrão: `http://timestamp.digicert.com`).

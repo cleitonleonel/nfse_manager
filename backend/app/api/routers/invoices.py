@@ -3,13 +3,15 @@
 import os
 import logging
 import datetime
+import math
 from typing import List, Optional
-from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
+from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException, Query, Response
 from pydantic import BaseModel
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db, SessionLocal
-from app.models import BatchImportItem, Client, Invoice, User
+from app.models import BatchImportItem, Client, Customer, Invoice, User
 from app.schemas import SyncRequest, InvoiceResponse
 from app.api.deps import get_nfse_client
 from app.api.permissions import assert_client_access, filter_query_by_allowed_clients
@@ -286,11 +288,15 @@ def _apply_invoice_filters(
     tipo: Optional[str] = None,
     data_inicio: Optional[str] = None,
     data_fim: Optional[str] = None,
+    q: Optional[str] = None,
+    status: Optional[str] = None,
 ):
     if client_id:
         query = query.filter(Invoice.client_id == client_id)
     if tipo:
         query = query.filter(Invoice.tipo == tipo)
+    if status and status.strip():
+        query = query.filter(Invoice.status == status.strip())
 
     if data_inicio and data_fim:
         try:
@@ -299,6 +305,18 @@ def _apply_invoice_filters(
             query = query.filter(Invoice.data_emissao >= dt_inicio, Invoice.data_emissao <= dt_fim)
         except Exception as e:
             logger.warning(f"Erro ao filtrar datas: {e}")
+
+    term = (q or "").strip()
+    if term:
+        like_term = f"%{term}%"
+        query = query.filter(
+            or_(
+                Invoice.numero.ilike(like_term),
+                Invoice.chave.ilike(like_term),
+                Invoice.tomador_nome.ilike(like_term),
+                Invoice.tomador_documento.ilike(like_term),
+            )
+        )
 
     return query
 
@@ -325,6 +343,8 @@ def list_invoices(
     tipo: Optional[str] = None,
     data_inicio: Optional[str] = None,
     data_fim: Optional[str] = None,
+    q: Optional[str] = None,
+    status: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -342,8 +362,144 @@ def list_invoices(
         tipo=tipo,
         data_inicio=data_inicio,
         data_fim=data_fim,
+        q=q,
+        status=status,
     )
-    return query.order_by(Invoice.data_emissao.desc()).all()
+    return query.order_by(Invoice.data_emissao.desc(), Invoice.id.desc()).all()
+
+
+@router.get("/api/invoices/paged")
+def list_invoices_paged(
+    response: Response,
+    client_id: Optional[int] = None,
+    tipo: Optional[str] = None,
+    data_inicio: Optional[str] = None,
+    data_fim: Optional[str] = None,
+    q: Optional[str] = None,
+    status: Optional[str] = None,
+    page: int = Query(1, ge=1, description="Número da página (1-based)"),
+    page_size: int = Query(50, ge=1, le=200, description="Quantidade de notas por página"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Listar notas fiscais com paginação server-side e busca por número/chave/tomador (anti-IDOR)."""
+    query = filter_query_by_allowed_clients(
+        db.query(Invoice),
+        Invoice.client_id,
+        db,
+        current_user,
+        client_id=client_id,
+    )
+    query = _apply_invoice_filters(
+        query,
+        client_id=None,
+        tipo=tipo,
+        data_inicio=data_inicio,
+        data_fim=data_fim,
+        q=q,
+        status=status,
+    )
+    total = int(query.count() or 0)
+    total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+    safe_page = min(page, total_pages)
+    offset = (safe_page - 1) * page_size
+    rows = query.order_by(Invoice.data_emissao.desc(), Invoice.id.desc()).offset(offset).limit(page_size).all()
+    response.headers["X-Total-Count"] = str(total)
+    return {
+        "items": [InvoiceResponse.model_validate(r).model_dump(mode="json") for r in rows],
+        "total": total,
+        "page": safe_page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+    }
+
+
+@router.get("/api/search/quick")
+def quick_global_search(
+    q: str = Query("", max_length=120, description="Termo de busca (empresa, CNPJ, nota, chave ou tomador)"),
+    limit: int = Query(6, ge=1, le=15),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Busca rápida global (Command Palette Ctrl+K) respeitando estritamente o RBAC/escopo de empresas do usuário."""
+    term = (q or "").strip()
+    like_term = f"%{term}%" if term else None
+
+    # 1. Empresas acessíveis
+    clients_q = filter_query_by_allowed_clients(db.query(Client), Client.id, db, current_user)
+    if like_term:
+        clients_q = clients_q.filter(
+            or_(
+                Client.razao_social.ilike(like_term),
+                Client.cnpj.ilike(like_term),
+                Client.description.ilike(like_term),
+            )
+        )
+    clients_rows = clients_q.order_by(Client.razao_social.asc()).limit(limit).all()
+
+    # 2. Notas fiscais acessíveis
+    inv_rows = []
+    cust_rows = []
+    if like_term:
+        inv_q = filter_query_by_allowed_clients(db.query(Invoice), Invoice.client_id, db, current_user).filter(
+            or_(
+                Invoice.numero.ilike(like_term),
+                Invoice.chave.ilike(like_term),
+                Invoice.tomador_nome.ilike(like_term),
+                Invoice.tomador_documento.ilike(like_term),
+            )
+        )
+        inv_rows = inv_q.order_by(Invoice.data_emissao.desc(), Invoice.id.desc()).limit(limit).all()
+
+        # 3. Tomadores recorrentes acessíveis
+        cust_q = filter_query_by_allowed_clients(db.query(Customer), Customer.client_id, db, current_user).filter(
+            or_(
+                Customer.razao_social.ilike(like_term),
+                Customer.documento.ilike(like_term),
+                Customer.email.ilike(like_term),
+            )
+        )
+        cust_rows = cust_q.order_by(Customer.razao_social.asc()).limit(limit).all()
+
+    return {
+        "query": term,
+        "clients": [
+            {
+                "id": c.id,
+                "cnpj": c.cnpj,
+                "razao_social": c.razao_social,
+                "status_certificado": c.status_certificado,
+            }
+            for c in clients_rows
+        ],
+        "invoices": [
+            {
+                "id": inv.id,
+                "client_id": inv.client_id,
+                "numero": inv.numero,
+                "chave": inv.chave,
+                "tomador_nome": inv.tomador_nome,
+                "tomador_documento": inv.tomador_documento,
+                "valor": float(inv.valor or 0.0),
+                "status": inv.status,
+                "tipo": inv.tipo,
+                "data_emissao": inv.data_emissao.isoformat() if inv.data_emissao else None,
+                "pdf_path": inv.pdf_path,
+                "xml_path": inv.xml_path,
+            }
+            for inv in inv_rows
+        ],
+        "customers": [
+            {
+                "id": cu.id,
+                "client_id": cu.client_id,
+                "documento": cu.documento,
+                "razao_social": cu.razao_social,
+                "email": cu.email,
+            }
+            for cu in cust_rows
+        ],
+    }
 
 
 @router.post("/api/invoices/limpar-local")
