@@ -115,6 +115,11 @@ def get_deployment_mode(db_dialect: Optional[str] = None) -> str:
     return "local"
 
 
+def is_desktop_smtp_ui_allowed(db_dialect: Optional[str] = None) -> bool:
+    """Habilita a tela/API de SMTP Padrão local exclusivamente no app Desktop Tauri (`desktop`)."""
+    return get_deployment_mode(db_dialect) == "desktop"
+
+
 def get_scheduler_mode() -> str:
     """Retorna o modo do worker agendado (`auto`, `leader` ou `disabled`)."""
     raw = (os.getenv("NFSE_SCHEDULER_MODE") or "auto").strip().lower()

@@ -42,6 +42,7 @@ BACKUP_TABLES_ORDER = (
     "invoices",
     "recurring_batch_templates",
     "recurring_batch_template_items",
+    "system_settings",
 )
 
 

@@ -139,3 +139,12 @@ O aplicativo Desktop oferece dois modos de atualização seguros:
      1. Gere o par de chaves com `npx @tauri-apps/cli signer generate -w ~/.tauri/nfse_manager.key`.
      2. Cadastre nos Secrets do repositório GitHub: `TAURI_PRIVATE_KEY`, `TAURI_KEY_PASSWORD` e `TAURI_UPDATER_PUBKEY` (conteúdo da chave pública).
      3. Ao publicar uma nova tag `v*`, o workflow `desktop-installers.yml` ativará automaticamente `updater.active = true`, compilará com `--features signed-updater`, assinará os pacotes (`.sig`) e publicará o manifesto `latest.json` na Release.
+
+---
+
+## 7. E-mail / SMTP Padrão do Escritório no App Desktop
+
+No modo **Desktop Tauri standalone** (`deployment_mode == "desktop"`), não é necessário criar ou editar arquivos `.env` manualmente para usar o botão **"Usar envio padrão"** no cadastro de empresas:
+
+- Em **Sistema & Administração → E-mail Padrão do Escritório (App Desktop)** (visível exclusivamente no app Tauri para administradores), é possível escolher um preset rápido (**Gmail**, **Outlook / Office 365**, **Zoho**, **Locaweb**, **Hostinger**), testar a autenticação SMTP na hora e salvar a configuração no banco local (`system_settings`) com a senha criptografada via `AES/Fernet`.
+- No servidor central / Docker (`deployment_mode == "server"`), esse card permanece oculto e o comportamento continua sendo controlado pelas variáveis `DEFAULT_SMTP_*` do `.env`.

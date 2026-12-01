@@ -12,9 +12,13 @@ import smtplib
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
+from sqlalchemy.orm import Session
 
-from app.core.config import load_dotenv_if_present
-from app.models import Client, Invoice
+from app.core.config import is_desktop_smtp_ui_allowed, load_dotenv_if_present
+from app.database import SessionLocal, engine
+from app.models import Client, Invoice, SystemSetting
+
+SMTP_DEFAULT_SETTING_KEY = "desktop_smtp_default"
 
 EMAIL_TEMPLATE_PLACEHOLDERS = (
     "{{tomador}}",
@@ -103,8 +107,214 @@ class EmailService:
         return os.getenv("DEFAULT_SMTP_PASSWORD") or os.getenv("SMTP_PASSWORD") or ""
 
     @staticmethod
-    def obter_config_smtp(client_db: Optional[Client]) -> Optional[Dict[str, Any]]:
-        """Resolve as credenciais SMTP priorizando as do Prestador e usando variáveis de ambiente como fallback."""
+    def _read_desktop_smtp_row(db: Optional[Session] = None) -> Optional[SystemSetting]:
+        own_session = db is None
+        session = db or SessionLocal()
+        try:
+            row = session.query(SystemSetting).filter(SystemSetting.key == SMTP_DEFAULT_SETTING_KEY).first()
+            if row is not None and own_session:
+                # Carrega atributos antes de fechar a sessão
+                _ = (row.value, row.secret_value, row.updated_by, row.updated_at)
+                session.expunge(row)
+            return row
+        except Exception:
+            return None
+        finally:
+            if own_session:
+                session.close()
+
+    @classmethod
+    def obter_defaults_desktop_db(cls, db: Optional[Session] = None) -> Dict[str, Any]:
+        """Lê o SMTP padrão salvo no banco local pelo app Desktop Tauri (sem expor a senha)."""
+        row = cls._read_desktop_smtp_row(db)
+        data: Dict[str, Any] = {}
+        if row and row.value:
+            try:
+                parsed = json.loads(row.value)
+                if isinstance(parsed, dict):
+                    data = parsed
+            except Exception:
+                data = {}
+        host = str(data.get("smtp_host") or "").strip()
+        user = str(data.get("smtp_user") or "").strip()
+        from_addr = str(data.get("smtp_from") or user).strip()
+        try:
+            port = int(data.get("smtp_port") or 587)
+        except (TypeError, ValueError):
+            port = 587
+        tls = 1 if data.get("smtp_tls", True) not in (0, False, "0", "false") else 0
+        has_pass = bool(row and row.secret_value)
+        has_any = bool(host or user or from_addr)
+        return {
+            "configured": bool(host and user and has_pass),
+            "has_env_values": has_any,
+            "smtp_host": host,
+            "smtp_port": port,
+            "smtp_user": user,
+            "smtp_from": from_addr,
+            "smtp_tls": tls,
+            "has_password": has_pass,
+            "source": "desktop_db" if (has_any or has_pass) else "none",
+        }
+
+    @classmethod
+    def obter_defaults_sistema(cls, db: Optional[Session] = None) -> Dict[str, Any]:
+        """Resolve o SMTP padrão do sistema: prioriza `.env` e usa `system_settings` no app Tauri Desktop."""
+        env_cfg = cls.obter_defaults_env()
+        if env_cfg["has_env_values"] or env_cfg["has_password"]:
+            return {**env_cfg, "source": "env"}
+
+        if is_desktop_smtp_ui_allowed(engine.dialect.name):
+            db_cfg = cls.obter_defaults_desktop_db(db)
+            if db_cfg["has_env_values"] or db_cfg["has_password"]:
+                return db_cfg
+
+        return {**env_cfg, "source": "none"}
+
+    @classmethod
+    def obter_senha_padrao(cls, db: Optional[Session] = None) -> str:
+        """Retorna a senha SMTP padrão (`.env` ou `system_settings` no modo desktop; uso interno)."""
+        env_pass = cls.obter_env_smtp_password()
+        if env_pass:
+            return env_pass
+        if is_desktop_smtp_ui_allowed(engine.dialect.name):
+            row = cls._read_desktop_smtp_row(db)
+            if row and row.secret_value:
+                return str(row.secret_value)
+        return ""
+
+    @classmethod
+    def salvar_defaults_desktop_db(
+        cls,
+        db: Session,
+        *,
+        smtp_host: str,
+        smtp_port: int,
+        smtp_user: str,
+        smtp_password: Optional[str],
+        smtp_from: Optional[str],
+        smtp_tls: bool,
+        updated_by: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Persiste o SMTP padrão local no banco (senha cifrada via EncryptedString)."""
+        host = _sanitize_smtp_header(smtp_host)
+        user = _sanitize_smtp_header(smtp_user)
+        from_addr = _sanitize_smtp_header(smtp_from) or user
+        if not host or not user:
+            raise HTTPException(status_code=400, detail="Informe o servidor SMTP (host) e o usuário SMTP.")
+        if from_addr:
+            _validate_single_email(from_addr, "remetente SMTP")
+
+        row = db.query(SystemSetting).filter(SystemSetting.key == SMTP_DEFAULT_SETTING_KEY).first()
+        existing_pwd = row.secret_value if row else None
+        final_pwd = smtp_password if (smtp_password is not None and smtp_password != "") else existing_pwd
+        if not final_pwd:
+            raise HTTPException(status_code=400, detail="Informe a senha ou App Password SMTP.")
+
+        payload_json = json.dumps(
+            {
+                "smtp_host": host,
+                "smtp_port": int(smtp_port or 587),
+                "smtp_user": user,
+                "smtp_from": from_addr,
+                "smtp_tls": 1 if smtp_tls else 0,
+            },
+            ensure_ascii=False,
+        )
+        if row is None:
+            row = SystemSetting(
+                key=SMTP_DEFAULT_SETTING_KEY,
+                value=payload_json,
+                secret_value=final_pwd,
+                updated_by=updated_by,
+            )
+            db.add(row)
+        else:
+            row.value = payload_json
+            row.secret_value = final_pwd
+            row.updated_by = updated_by
+        db.flush()
+        return cls.obter_defaults_desktop_db(db)
+
+    @classmethod
+    def testar_config_smtp(
+        cls,
+        *,
+        host: str,
+        port: int,
+        user: str,
+        password: str,
+        from_addr: str,
+        tls: bool,
+        destinatario_teste: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Valida conexão + autenticação SMTP e opcionalmente envia um e-mail de teste."""
+        clean_host = _sanitize_smtp_header(host)
+        clean_user = _sanitize_smtp_header(user)
+        clean_from = _validate_single_email(from_addr or clean_user, "remetente SMTP")
+        if not clean_host or not clean_user or not password:
+            raise HTTPException(status_code=400, detail="Preencha host, usuário e senha SMTP para testar.")
+
+        smtp_cfg = {
+            "host": clean_host,
+            "port": int(port or 587),
+            "user": clean_user,
+            "password": password,
+            "from_addr": clean_from,
+            "tls": bool(tls),
+        }
+
+        dest = _validate_single_email(destinatario_teste, "destinatário de teste") if destinatario_teste else ""
+        if dest:
+            msg = EmailMessage()
+            msg["Subject"] = "NFSe Manager Pro — Teste de Configuração SMTP"
+            msg["From"] = f'"NFSe Manager Pro" <{clean_from}>'
+            msg["To"] = dest
+            msg.set_content(
+                "Parabéns! O servidor SMTP padrão do NFSe Manager Pro foi validado com sucesso neste computador."
+            )
+            cls._dispatch_smtp(smtp_cfg, msg)
+            return {"sucesso": True, "mensagem": f"Conexão autenticada e e-mail de teste enviado para {dest}."}
+
+        # Apenas valida conexão + STARTTLS + login sem disparar mensagem
+        smtp_cls = smtplib.SMTP_SSL if smtp_cfg["port"] == 465 else smtplib.SMTP
+        in_auth = False
+        try:
+            with smtp_cls(smtp_cfg["host"], smtp_cfg["port"], timeout=15) as server:
+                if smtp_cfg["port"] != 465 and smtp_cfg["tls"]:
+                    server.starttls()
+                in_auth = True
+                server.login(smtp_cfg["user"], smtp_cfg["password"])
+                in_auth = False
+        except smtplib.SMTPAuthenticationError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=(
+                    f"Falha de autenticação SMTP ({clean_user}): usuário ou Senha de App rejeitados ({exc.smtp_code})."
+                ),
+            ) from exc
+        except smtplib.SMTPServerDisconnected as exc:
+            msg_err = (
+                f"O servidor SMTP ({clean_host}:{smtp_cfg['port']}) encerrou a conexão durante a autenticação."
+                if in_auth
+                else f"Conexão encerrada inesperadamente por {clean_host}:{smtp_cfg['port']}. Verifique porta e TLS."
+            )
+            raise HTTPException(status_code=502, detail=msg_err) from exc
+        except TimeoutError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Tempo esgotado ao conectar em {clean_host}:{smtp_cfg['port']}. Verifique porta e firewall.",
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502, detail=f"Falha ao conectar ao SMTP ({clean_host}:{smtp_cfg['port']}): {exc}"
+            ) from exc
+
+        return {"sucesso": True, "mensagem": f"Autenticação SMTP confirmada em {clean_host}:{smtp_cfg['port']}."}
+
+    @staticmethod
+    def obter_config_smtp(client_db: Optional[Client], db: Optional[Session] = None) -> Optional[Dict[str, Any]]:
+        """Resolve as credenciais SMTP priorizando o Prestador, depois `.env` e por fim `system_settings` (Desktop)."""
         if client_db and client_db.smtp_host and client_db.smtp_user and client_db.smtp_password:
             return {
                 "origem": "cliente",
@@ -116,15 +326,15 @@ class EmailService:
                 "tls": bool(client_db.smtp_tls if client_db.smtp_tls is not None else 1),
             }
 
-        defaults = EmailService.obter_defaults_env()
-        env_pass = EmailService.obter_env_smtp_password()
-        if defaults["smtp_host"] and defaults["smtp_user"] and env_pass:
+        defaults = EmailService.obter_defaults_sistema(db)
+        sys_pass = EmailService.obter_senha_padrao(db)
+        if defaults["smtp_host"] and defaults["smtp_user"] and sys_pass:
             return {
-                "origem": "sistema",
+                "origem": "sistema" if defaults.get("source") == "env" else "desktop_padrao",
                 "host": defaults["smtp_host"],
                 "port": defaults["smtp_port"],
                 "user": defaults["smtp_user"],
-                "password": env_pass,
+                "password": sys_pass,
                 "from_addr": defaults["smtp_from"] or defaults["smtp_user"],
                 "tls": bool(defaults["smtp_tls"]),
             }

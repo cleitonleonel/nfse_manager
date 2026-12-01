@@ -438,6 +438,193 @@ export async function initAbout() {
             await loadLocalBackupsList();
         }
     }
+
+    const desktopSmtpCard = document.getElementById('about-desktop-smtp-card');
+    if (desktopSmtpCard) {
+        if (role === 'admin') {
+            await loadDesktopSmtpConfig();
+        } else {
+            desktopSmtpCard.style.display = 'none';
+        }
+    }
+}
+
+const DESKTOP_SMTP_PRESETS = {
+    gmail: {
+        host: 'smtp.gmail.com',
+        port: 587,
+        tls: true,
+        hint: 'Gmail: ative a verificação em 2 etapas na sua Conta Google e gere uma "Senha de App" de 16 caracteres para colar no campo Senha.',
+    },
+    outlook: {
+        host: 'smtp.office365.com',
+        port: 587,
+        tls: true,
+        hint: 'Outlook / Microsoft 365: verifique se o "SMTP Autenticado" está habilitado na caixa postal e utilize Senha de App se houver MFA.',
+    },
+    zoho: {
+        host: 'smtp.zoho.com',
+        port: 587,
+        tls: true,
+        hint: 'Zoho Mail: utilize o endereço completo como usuário SMTP e gere uma Senha Específica de Aplicativo se usar 2FA.',
+    },
+    locaweb: {
+        host: 'email-ssl.com.br',
+        port: 465,
+        tls: true,
+        hint: 'Locaweb: utiliza porta 465 (SSL direto) com o e-mail completo como usuário SMTP.',
+    },
+    hostinger: {
+        host: 'smtp.hostinger.com',
+        port: 465,
+        tls: true,
+        hint: 'Hostinger: utiliza porta 465 (SSL) ou 587 (STARTTLS) com o e-mail completo da conta.',
+    },
+};
+
+export function applyDesktopSmtpPreset(provider) {
+    const preset = DESKTOP_SMTP_PRESETS[provider];
+    if (!preset) return;
+    const hostEl = document.getElementById('dsmtp-host');
+    const portEl = document.getElementById('dsmtp-port');
+    const tlsEl = document.getElementById('dsmtp-tls');
+    const hintEl = document.getElementById('desktop-smtp-preset-hint');
+    if (hostEl) hostEl.value = preset.host;
+    if (portEl) portEl.value = String(preset.port);
+    if (tlsEl) tlsEl.checked = Boolean(preset.tls);
+    if (hintEl) {
+        hintEl.style.display = 'block';
+        hintEl.innerText = preset.hint;
+    }
+    document.getElementById('dsmtp-user')?.focus();
+}
+
+export async function loadDesktopSmtpConfig() {
+    const card = document.getElementById('about-desktop-smtp-card');
+    if (!card) return;
+    try {
+        const res = await api('/system/smtp-default');
+        if (!res?.enabled) {
+            card.style.display = 'none';
+            return;
+        }
+        card.style.display = 'block';
+        const hostEl = document.getElementById('dsmtp-host');
+        const portEl = document.getElementById('dsmtp-port');
+        const userEl = document.getElementById('dsmtp-user');
+        const fromEl = document.getElementById('dsmtp-from');
+        const passEl = document.getElementById('dsmtp-pass');
+        const tlsEl = document.getElementById('dsmtp-tls');
+        const badgeEl = document.getElementById('desktop-smtp-status-badge');
+        const clearBtn = document.getElementById('btn-clear-desktop-smtp');
+
+        if (hostEl) hostEl.value = res.smtp_host || '';
+        if (portEl) portEl.value = String(res.smtp_port || 587);
+        if (userEl) userEl.value = res.smtp_user || '';
+        if (fromEl) fromEl.value = res.smtp_from || '';
+        if (tlsEl) tlsEl.checked = res.smtp_tls !== 0;
+        if (passEl) {
+            passEl.value = '';
+            passEl.placeholder = res.has_password
+                ? 'Senha salva criptografada (deixe vazio para manter)'
+                : 'Senha de App SMTP';
+        }
+        if (badgeEl) {
+            if (res.configured) {
+                badgeEl.style.display = 'inline-flex';
+                badgeEl.style.background = 'var(--green-bg)';
+                badgeEl.style.color = 'var(--green-text)';
+                badgeEl.textContent = res.source === 'env' ? 'Ativo via .env' : 'Configurado neste PC';
+            } else {
+                badgeEl.style.display = 'none';
+            }
+        }
+        if (clearBtn) {
+            clearBtn.style.display = res.source === 'desktop_db' ? 'inline-flex' : 'none';
+        }
+    } catch (_) {
+        card.style.display = 'none';
+    }
+}
+
+export async function saveDesktopSmtpConfig() {
+    const host = (document.getElementById('dsmtp-host')?.value || '').trim();
+    const port = parseInt(document.getElementById('dsmtp-port')?.value || '587', 10) || 587;
+    const user = (document.getElementById('dsmtp-user')?.value || '').trim();
+    const pass = document.getElementById('dsmtp-pass')?.value || '';
+    const fromAddr = (document.getElementById('dsmtp-from')?.value || '').trim();
+    const tls = document.getElementById('dsmtp-tls')?.checked ?? true;
+
+    if (!host || !user) {
+        await uiAlert({ title: 'Campos obrigatórios', message: 'Informe pelo menos o Servidor SMTP (Host) e o Usuário SMTP.', variant: 'warning' });
+        return;
+    }
+
+    const btn = document.getElementById('btn-save-desktop-smtp');
+    const orig = btn ? btn.innerText : 'Salvar SMTP Padrão';
+    if (btn) { btn.disabled = true; btn.innerText = 'Salvando...'; }
+    try {
+        await api('/system/smtp-default', 'PUT', {
+            smtp_host: host,
+            smtp_port: port,
+            smtp_user: user,
+            smtp_password: pass || null,
+            smtp_from: fromAddr || null,
+            smtp_tls: tls,
+        });
+        await loadDesktopSmtpConfig();
+        completeTaskToast('SMTP Padrão Salvo', 'Configuração salva com senha criptografada. Agora você já pode clicar em "Usar envio padrão" nas empresas.', 4500);
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao salvar SMTP padrão', message: e.message, variant: 'error' });
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerText = orig; }
+    }
+}
+
+export async function testDesktopSmtpConfig() {
+    const host = (document.getElementById('dsmtp-host')?.value || '').trim();
+    const port = parseInt(document.getElementById('dsmtp-port')?.value || '587', 10) || 587;
+    const user = (document.getElementById('dsmtp-user')?.value || '').trim();
+    const pass = document.getElementById('dsmtp-pass')?.value || '';
+    const fromAddr = (document.getElementById('dsmtp-from')?.value || '').trim();
+    const tls = document.getElementById('dsmtp-tls')?.checked ?? true;
+
+    const btn = document.getElementById('btn-test-desktop-smtp');
+    const orig = btn ? btn.innerText : 'Testar Conexão';
+    if (btn) { btn.disabled = true; btn.innerText = 'Testando...'; }
+    try {
+        const res = await api('/system/smtp-default/test', 'POST', {
+            smtp_host: host || null,
+            smtp_port: port,
+            smtp_user: user || null,
+            smtp_password: pass || null,
+            smtp_from: fromAddr || null,
+            smtp_tls: tls,
+        });
+        completeTaskToast('Conexão SMTP OK', res.mensagem || 'Autenticação SMTP validada com sucesso.', 4500);
+    } catch (e) {
+        failTaskToast('Falha no Teste SMTP', e.message || 'Erro ao autenticar no servidor SMTP.');
+        await uiAlert({ title: 'Falha ao testar SMTP', message: e.message, variant: 'error' });
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerText = orig; }
+    }
+}
+
+export async function clearDesktopSmtpConfig() {
+    const ok = await uiConfirm({
+        title: 'Remover SMTP Padrão Local',
+        message: 'Deseja remover a configuração de SMTP padrão salva neste computador? As empresas que já possuem SMTP próprio não serão afetadas.',
+        confirmText: 'Remover',
+        variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+        await api('/system/smtp-default', 'DELETE');
+        await loadDesktopSmtpConfig();
+        completeTaskToast('SMTP Padrão Removido', 'Configuração padrão local limpa.', 3500);
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao remover SMTP padrão', message: e.message, variant: 'error' });
+    }
 }
 
 export async function loadLocalBackupsList() {

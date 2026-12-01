@@ -35,11 +35,18 @@ from app.core.config import (
     get_data_dir,
     get_deployment_mode,
     get_downloads_dir,
+    is_desktop_smtp_ui_allowed,
     is_self_update_disabled,
 )
 from app.database import engine, get_db
-from app.models import User
-from app.schemas import SupportMessage, UpdateApplyRequest, UpdateDownloadRequest
+from app.models import SystemSetting, User
+from app.schemas import (
+    DesktopSmtpConfigRequest,
+    DesktopSmtpTestRequest,
+    SupportMessage,
+    UpdateApplyRequest,
+    UpdateDownloadRequest,
+)
 from app.services.audit_service import AuditService, get_client_ip
 from app.services.backup_service import (
     MAX_RESTORE_ZIP_BYTES,
@@ -47,6 +54,7 @@ from app.services.backup_service import (
     list_local_backups,
     restore_backup_zip,
 )
+from app.services.email_service import SMTP_DEFAULT_SETTING_KEY, EmailService
 from app.services.scheduler_service import SchedulerService
 from app.services.support_service import SupportService
 from app.version import VERSION as CURRENT_VERSION
@@ -457,8 +465,125 @@ def get_system_environment(_current_user: User = Depends(get_current_user)):
             "backend": sched_status.get("lock_backend", "sqlite_lease"),
         },
         "self_update_allowed": not is_self_update_disabled(),
+        "desktop_smtp_ui_enabled": is_desktop_smtp_ui_allowed(database_dialect),
         "multiuser_ready": bool(database_dialect == "postgresql" and certs_writable and downloads_writable),
     }
+
+
+@router.get("/system/smtp-default")
+def get_desktop_smtp_default(
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_user),
+):
+    """Retorna a configuração SMTP padrão do sistema (sem expor senha) e indica se a edição pela UI Desktop está ativa."""
+    enabled = is_desktop_smtp_ui_allowed(engine.dialect.name)
+    cfg = EmailService.obter_defaults_sistema(db)
+    return {
+        "enabled": enabled,
+        **cfg,
+    }
+
+
+@router.put("/system/smtp-default")
+def save_desktop_smtp_default(
+    payload: DesktopSmtpConfigRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
+):
+    """Salva o SMTP padrão local (exclusivo do app Desktop Tauri, com senha criptografada no banco)."""
+    if not is_desktop_smtp_ui_allowed(engine.dialect.name):
+        raise HTTPException(
+            status_code=403,
+            detail="A configuração de SMTP padrão pela interface é habilitada apenas no aplicativo Desktop (Tauri). No servidor, utilize as variáveis DEFAULT_SMTP_* no .env.",
+        )
+
+    saved = EmailService.salvar_defaults_desktop_db(
+        db,
+        smtp_host=payload.smtp_host,
+        smtp_port=payload.smtp_port,
+        smtp_user=payload.smtp_user,
+        smtp_password=payload.smtp_password,
+        smtp_from=payload.smtp_from,
+        smtp_tls=payload.smtp_tls,
+        updated_by=getattr(admin, "username", None),
+    )
+    AuditService.record(
+        db,
+        action="system.smtp_default_update",
+        entity_type="system",
+        entity_id=SMTP_DEFAULT_SETTING_KEY,
+        current_user=admin,
+        summary=f"SMTP padrão do app Desktop atualizado ({saved['smtp_host']}:{saved['smtp_port']}).",
+        details={"smtp_host": saved["smtp_host"], "smtp_port": saved["smtp_port"], "smtp_user": saved["smtp_user"]},
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=False,
+    )
+    db.commit()
+    return {"enabled": True, **saved}
+
+
+@router.delete("/system/smtp-default")
+def clear_desktop_smtp_default(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
+):
+    """Remove o SMTP padrão salvo localmente no app Desktop Tauri."""
+    if not is_desktop_smtp_ui_allowed(engine.dialect.name):
+        raise HTTPException(
+            status_code=403,
+            detail="A configuração de SMTP padrão pela interface é habilitada apenas no aplicativo Desktop (Tauri).",
+        )
+    db.query(SystemSetting).filter(SystemSetting.key == SMTP_DEFAULT_SETTING_KEY).delete(synchronize_session=False)
+    AuditService.record(
+        db,
+        action="system.smtp_default_clear",
+        entity_type="system",
+        entity_id=SMTP_DEFAULT_SETTING_KEY,
+        current_user=admin,
+        summary="SMTP padrão local do app Desktop removido.",
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=False,
+    )
+    db.commit()
+    return {"cleared": True}
+
+
+@router.post("/system/smtp-default/test")
+def test_desktop_smtp_default(
+    payload: DesktopSmtpTestRequest,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_user),
+):
+    """Testa autenticação e envio opcional do SMTP padrão no app Desktop Tauri."""
+    if not is_desktop_smtp_ui_allowed(engine.dialect.name):
+        raise HTTPException(
+            status_code=403,
+            detail="O teste de SMTP padrão local é habilitado apenas no aplicativo Desktop (Tauri).",
+        )
+    saved = EmailService.obter_defaults_sistema(db)
+    host = (payload.smtp_host or saved.get("smtp_host") or "").strip()
+    port = int(payload.smtp_port or saved.get("smtp_port") or 587)
+    user = (payload.smtp_user or saved.get("smtp_user") or "").strip()
+    from_addr = (payload.smtp_from or saved.get("smtp_from") or user).strip()
+    tls = payload.smtp_tls if payload.smtp_tls is not None else bool(saved.get("smtp_tls", 1))
+    pwd = (
+        payload.smtp_password
+        if (payload.smtp_password is not None and payload.smtp_password != "")
+        else EmailService.obter_senha_padrao(db)
+    )
+    return EmailService.testar_config_smtp(
+        host=host,
+        port=port,
+        user=user,
+        password=pwd,
+        from_addr=from_addr,
+        tls=tls,
+        destinatario_teste=payload.destinatario_teste,
+    )
 
 
 @router.post("/system/update/download")

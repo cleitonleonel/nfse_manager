@@ -29,6 +29,8 @@ O backend FastAPI expõe todos os endpoints sob o prefixo `/api` (além da docum
 | `GET` | `/api/system/backups` | Lista os últimos backups rotativos locais salvos em `<data_dir>/backups/` (restrito a `role == "admin"`) |
 | `POST` | `/api/system/backup` | Gera e baixa backup portátil (`.zip`) contendo `manifest.json`, dump lógico JSON das tabelas e certificados A1 opcionais, sem `.env` (restrito a `role == "admin"`) |
 | `POST` | `/api/system/restore` | Valida (anti-Zip-Slip), cria snapshot pré-restore automático e restaura transacionalmente um backup `.zip` (restrito a `role == "admin"`) |
+| `GET` / `PUT` / `DELETE` | `/api/system/smtp-default` | Consulta, salva (senha cifrada em `system_settings`) ou remove o SMTP padrão local (edição restrita a `admin` no modo Desktop Tauri) |
+| `POST` | `/api/system/smtp-default/test` | Testa conexão e autenticação SMTP (ou envia e-mail de teste) no modo Desktop Tauri (restrito a `admin`) |
 | `GET` | `/api/system/list-folders` | Lista subdiretórios do servidor para seleção visual de pastas (restrito a `role == "admin"`) |
 | `POST` | `/api/support/message` | Encaminha mensagem de suporte via E-mail (`DEFAULT_SMTP_*` / `SUPPORT_EMAIL_TO`) e Telegram Bot (`SUPPORT_TELEGRAM_BOT_TOKEN` / `SUPPORT_TELEGRAM_CHAT_ID`) |
 

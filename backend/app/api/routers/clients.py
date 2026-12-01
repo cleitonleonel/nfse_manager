@@ -33,10 +33,11 @@ from app.core.config import (
     get_certs_dir,
     get_data_dir,
     get_downloads_dir,
+    is_desktop_smtp_ui_allowed,
     resolve_storage_path,
     to_storage_relative_path,
 )
-from app.database import get_db
+from app.database import engine, get_db
 from app.models import BatchImport, BatchImportItem, Client, Invoice, User
 from app.schemas import ClientResponse
 from app.services.audit_service import AuditService, get_client_ip
@@ -373,9 +374,13 @@ def get_certificate_alerts(
 
 
 @router.get("/smtp/padrao")
-def get_smtp_padrao_env():
-    """Retorna as configurações SMTP padrão carregadas das variáveis de ambiente (sem expor a senha)."""
-    return EmailService.obter_defaults_env()
+def get_smtp_padrao_env(db: Session = Depends(get_db)):
+    """Retorna as configurações SMTP padrão (.env ou banco local no app Tauri Desktop, sem expor a senha)."""
+    cfg = EmailService.obter_defaults_sistema(db)
+    return {
+        **cfg,
+        "desktop_smtp_ui_enabled": is_desktop_smtp_ui_allowed(engine.dialect.name),
+    }
 
 
 @router.post("", response_model=ClientResponse)
@@ -446,13 +451,13 @@ def create_client(
     cert_valid_until, cert_subject = extrair_metadados_certificado_pfx(cert_path, cert_password)
 
     if usar_smtp_padrao:
-        defaults = EmailService.obter_defaults_env()
+        defaults = EmailService.obter_defaults_sistema(db)
         smtp_host = smtp_host or defaults["smtp_host"] or None
         smtp_port = smtp_port if smtp_port is not None else defaults["smtp_port"]
         smtp_user = smtp_user or defaults["smtp_user"] or None
         smtp_from = smtp_from or defaults["smtp_from"] or None
         if not smtp_password:
-            smtp_password = EmailService.obter_env_smtp_password() or None
+            smtp_password = EmailService.obter_senha_padrao(db) or None
         if not email and smtp_from:
             email = smtp_from
 
@@ -664,13 +669,13 @@ def update_client(
         save_path = _validate_client_save_path(save_path, current_user, existing_save_path=db_client.save_path)
 
     if usar_smtp_padrao:
-        defaults = EmailService.obter_defaults_env()
+        defaults = EmailService.obter_defaults_sistema(db)
         smtp_host = smtp_host or defaults["smtp_host"] or None
         smtp_port = smtp_port if smtp_port is not None else defaults["smtp_port"]
         smtp_user = smtp_user or defaults["smtp_user"] or None
         smtp_from = smtp_from or defaults["smtp_from"] or None
         if not smtp_password:
-            smtp_password = EmailService.obter_env_smtp_password() or None
+            smtp_password = EmailService.obter_senha_padrao(db) or None
         if not email and smtp_from:
             email = smtp_from
 

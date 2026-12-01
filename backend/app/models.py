@@ -424,6 +424,22 @@ class RecurringBatchTemplateItem(Base):
     service_item = relationship("ServiceItem")
 
 
+class SystemSetting(Base):
+    """Configurações locais do sistema (ex.: SMTP padrão configurado na UI do app Desktop Tauri)."""
+
+    __tablename__ = "system_settings"
+
+    key = Column(String, primary_key=True, index=True)
+    value = Column(String, nullable=True)
+    secret_value = Column(EncryptedString, nullable=True)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.datetime.now(datetime.UTC),
+        onupdate=lambda: datetime.datetime.now(datetime.UTC),
+    )
+
+
 PG_FK_PARITY_SPECS = (
     ("batch_import_items", "batch_id", "batch_imports", "id", "CASCADE"),
     ("batch_import_items", "invoice_id", "invoices", "id", "SET NULL"),

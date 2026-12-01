@@ -441,6 +441,28 @@ export async function usarSmtpPadrao() {
     try {
         const res = await api('/clients/smtp/padrao');
         if (!res.has_env_values && !res.has_password) {
+            if (res.desktop_smtp_ui_enabled) {
+                const goConfig = await uiConfirm({
+                    title: 'SMTP padrão não configurado',
+                    message: 'Nenhum e-mail padrão foi salvo neste computador ainda. Deseja abrir Sistema & Administração para configurar o SMTP padrão do escritório agora?',
+                    confirmText: 'Configurar Agora',
+                    cancelText: 'Preencher Manualmente',
+                    variant: 'primary',
+                    icon: 'mail',
+                });
+                if (goConfig) {
+                    closeModal('modal-client');
+                    if (window.App?.showPage) {
+                        await window.App.showPage('about');
+                        setTimeout(() => {
+                            const card = document.getElementById('about-desktop-smtp-card');
+                            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            document.getElementById('dsmtp-host')?.focus();
+                        }, 250);
+                    }
+                }
+                return;
+            }
             await uiAlert({
                 title: 'SMTP padrão não definido',
                 message: 'Nenhuma configuração SMTP padrão foi definida no arquivo .env (DEFAULT_SMTP_HOST / DEFAULT_SMTP_USER / DEFAULT_SMTP_PASSWORD). Preencha manualmente ou configure o .env.',
