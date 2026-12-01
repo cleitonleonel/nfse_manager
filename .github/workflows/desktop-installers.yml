@@ -207,7 +207,7 @@ jobs:
               manifest = {
                   "version": version,
                   "notes": f"NFSe Manager Pro {tag}",
-                  "pub_date": dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "pub_date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                   "platforms": platforms,
               }
               Path("latest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
