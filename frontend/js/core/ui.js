@@ -800,10 +800,27 @@ export async function viewDanfseModal(path, label = 'Visualizar DANFSe') {
         // Renderiza via PDF.js em <canvas> (100% compatível com Tauri Linux WebKitGTK, Windows WebView2 e Web)
         if (window.pdfjsLib) {
             try {
-                window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdfjs/pdf.worker.min.js';
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
+                    'vendor/pdfjs/pdf.worker.min.js',
+                    window.location.href
+                ).href;
                 const pdfBytes = new Uint8Array(await pdfBlob.arrayBuffer());
-                const loadingTask = window.pdfjsLib.getDocument({ data: pdfBytes });
-                const pdfDoc = await loadingTask.promise;
+                let pdfDoc;
+                try {
+                    const loadingTask = window.pdfjsLib.getDocument({
+                        data: pdfBytes.slice(),
+                        isEvalSupported: false,
+                    });
+                    pdfDoc = await loadingTask.promise;
+                } catch (workerErr) {
+                    console.warn('PDF.js worker indisponível, tentando modo sem worker:', workerErr);
+                    const fallbackTask = window.pdfjsLib.getDocument({
+                        data: pdfBytes.slice(),
+                        isEvalSupported: false,
+                        disableWorker: true,
+                    });
+                    pdfDoc = await fallbackTask.promise;
+                }
                 if (activeDanfsePath !== path) {
                     try { pdfDoc.destroy(); } catch (_) {}
                     return;

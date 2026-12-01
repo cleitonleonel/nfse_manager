@@ -689,3 +689,26 @@ def test_legacy_encryption_key_fallback_allows_zero_downtime_rotation(monkeypatc
     assert decrypt_secret(new_secret_enc) == "MinhaSenhaCertA1#2026"
     assert decrypt_pfx_bytes(new_pfx_enc) == b"PKCS12_BYTES_NOVO"
 
+
+def test_ci_workflows_valid_yaml_and_danfse_csp_allows_blob_viewer():
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    workflows = sorted((root / ".github" / "workflows").glob("*.yml"))
+    assert len(workflows) >= 4
+    for wf in workflows:
+        parsed = yaml.safe_load(wf.read_text(encoding="utf-8"))
+        assert isinstance(parsed, dict) and "jobs" in parsed, f"Workflow inválido: {wf.name}"
+
+    nginx_conf = (root / "frontend" / "nginx.conf").read_text(encoding="utf-8")
+    assert "frame-src 'self' blob:" in nginx_conf
+    assert "object-src 'self' blob:" in nginx_conf
+    assert "frame-ancestors 'none'" in nginx_conf
+
+    tauri_conf = (root / "ui" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
+    assert "frame-src 'self' blob:" in tauri_conf
+
+    ui_js = (root / "frontend" / "js" / "core" / "ui.js").read_text(encoding="utf-8")
+    assert "isEvalSupported: false" in ui_js
+
+

@@ -61,7 +61,7 @@ jobs:
 
       - name: Security audit (AppSec static checks)
         env:
-          DATABASE_URL: sqlite:///:memory:
+          DATABASE_URL: 'sqlite:///:memory:'
           NFSE_ENCRYPTION_KEY: ci_ephemeral_test_encryption_key_32chars_min
           JWT_SECRET_KEY: ci_ephemeral_test_jwt_secret_key_32chars_min
         run: PYTHONPATH=backend poetry run python scripts/security_audit.py --fail-on high
