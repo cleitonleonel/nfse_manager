@@ -1,11 +1,11 @@
 import { api, getApiBaseUrl, setApiBaseUrl } from './core/api.js';
 import { state } from './core/state.js';
-import { maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, initSidebarState, toggleSidebar, hideTaskToast, uiConfirm, uiAlert, completeTaskToast } from './core/ui.js';
+import { maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, initSidebarState, toggleSidebar, hideTaskToast, uiConfirm, uiAlert, completeTaskToast, viewDanfseModal, closeDanfseModal } from './core/ui.js';
 import { showPage } from './core/router.js';
-import { loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport } from './pages/dashboard.js';
-import { loadClients, renderClients, editClient, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey, toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao } from './pages/clients.js';
+import { loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport, setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues } from './pages/dashboard.js';
+import { loadClients, renderClients, editClient, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey, toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar } from './pages/clients.js';
 import { loadInvoices, setFilterType, toggleSelectAll, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, loadCompetenciaReport, downloadCompetenciaReport, refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices, toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth } from './pages/invoices.js';
-import { sendSupportMessage, checkUpdates, initAbout, initHelpPage, startUpdateDownload, applyDownloadedUpdate, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs } from './pages/about.js';
+import { sendSupportMessage, checkUpdates, initAbout, initHelpPage, startUpdateDownload, applyDownloadedUpdate, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs, downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList } from './pages/about.js';
 import { loadUsers, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator, toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser, filterOperatorClientsList, toggleAllOperatorClients, loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage } from './pages/users.js';
 import {
     initEmissionPage, switchEmissionTab, loadSavedCustomersAndServices,
@@ -21,7 +21,9 @@ import {
     toggleAllLoteCustomers, submitEmitirLote, downloadImportTemplate, handleImportSpreadsheet,
     toggleAllSavedCustomers, toggleAllSavedServices, updateSavedSelectionCounts,
     deleteSelectedSavedCustomers, deleteAllSavedCustomers,
-    deleteSelectedSavedServices, deleteAllSavedServices
+    deleteSelectedSavedServices, deleteAllSavedServices,
+    loadRecurringTemplates, applyRecurringTemplate, saveCurrentLoteAsTemplate,
+    emitSelectedRecurringTemplate, deleteSelectedRecurringTemplate
 } from './pages/emission.js';
 import {
     switchLoteMode, updateBatchSelectionCount,
@@ -51,13 +53,15 @@ window.App = {
     
     // UI
     maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, toggleSidebar, hideTaskToast,
+    viewDanfseModal, closeDanfseModal,
     
     // Dashboard
     loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport,
+    setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues,
     
     // Clients
     loadClients, renderClients, editClient, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey,
-    toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao,
+    toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar,
     
     // Invoices
     loadInvoices, setFilterType, toggleSelectAll, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, loadCompetenciaReport, downloadCompetenciaReport,
@@ -80,6 +84,8 @@ window.App = {
     toggleAllSavedCustomers, toggleAllSavedServices, updateSavedSelectionCounts,
     deleteSelectedSavedCustomers, deleteAllSavedCustomers,
     deleteSelectedSavedServices, deleteAllSavedServices,
+    loadRecurringTemplates, applyRecurringTemplate, saveCurrentLoteAsTemplate,
+    emitSelectedRecurringTemplate, deleteSelectedRecurringTemplate,
     switchLoteMode, updateBatchSelectionCount,
     downloadBatchTemplate, uploadBatchSpreadsheet, loadBatchImports,
     openBatchDetail, loadBatchItems, toggleAllBatchItems,
@@ -91,6 +97,7 @@ window.App = {
     // System/About & Team Management & Help
     sendSupportMessage, checkUpdates, startUpdateDownload, applyDownloadedUpdate,
     initAbout, initHelpPage, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs,
+    downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList,
     loadUsers, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator,
     toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser,
     loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage,

@@ -1988,7 +1988,7 @@ dev = ["Pygments (==2.20.0)", "coverage (==7.14.0)", "iniconfig (==2.3.0)", "pac
 type = "git"
 url = "https://github.com/cleitonleonel/emissor_nfse.git"
 reference = "HEAD"
-resolved_reference = "6efe995ca8507184339b5fb7001aa6ef93a23ea4"
+resolved_reference = "6a1683056572036ffbedf706d6587edef269672e"
 
 [[package]]
 name = "pytest"
@@ -2788,4 +2788,4 @@ watchmedo = ["PyYAML (>=3.10)"]
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<4.0"
-content-hash = "e9745265293b4f1c7628407e384f5d81fa92e5a511eaa3e6caabab8f9f295f28"
+content-hash = "25abcfd62e61de1e81769527c6ae16d0556813c66a04e8d48bb04cf3433f7418"

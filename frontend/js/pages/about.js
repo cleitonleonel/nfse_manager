@@ -1,5 +1,5 @@
 import { api, getApiBaseUrl } from '../core/api.js';
-import { showTaskToast, setTaskProgress, completeTaskToast, failTaskToast, uiAlert } from '../core/ui.js';
+import { showTaskToast, setTaskProgress, completeTaskToast, failTaskToast, uiAlert, uiConfirm, escapeAttr } from '../core/ui.js';
 import { state } from '../core/state.js';
 
 let updatePollTimer = null;
@@ -24,9 +24,45 @@ function resetUpdateUi() {
     setDisplay('btn-download-update', 'none');
     setDisplay('btn-apply-update', 'none');
     setDisplay('btn-check-update', 'inline-flex');
+    const assetsBox = document.getElementById('update-release-assets');
+    if (assetsBox) {
+        assetsBox.style.display = 'none';
+        assetsBox.innerHTML = '';
+    }
     setText('update-progress-text', 'Aguardando ação...');
     setProgress(0);
     state.updateReady = false;
+}
+
+function renderReleaseAssetsFallback(res) {
+    const assetsBox = document.getElementById('update-release-assets');
+    if (!assetsBox) return;
+    const assets = Array.isArray(res?.assets) ? res.assets : [];
+    const releaseUrl = res?.download_url || '';
+    const formatMb = (bytes) => (bytes > 0 ? ` (${(bytes / (1024 * 1024)).toFixed(1)} MB)` : '');
+
+    let linksHtml = '';
+    if (assets.length > 0) {
+        linksHtml = `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:8px;">` +
+            assets.map(a => {
+                const badge = a.platform === 'windows' ? 'Windows' : 'Linux';
+                return `<a class="btn btn-secondary btn-sm" href="${escapeAttr(a.download_url)}" target="_blank" rel="noopener noreferrer">${badge}: ${escapeAttr(a.name)}${formatMb(a.size)}</a>`;
+            }).join('') +
+            `</div>`;
+    }
+    const releaseLink = releaseUrl
+        ? `<div style="margin-top:8px;"><a class="btn btn-primary btn-sm" href="${escapeAttr(releaseUrl)}" target="_blank" rel="noopener noreferrer">Abrir Release v${escapeAttr(res?.latest_version || '')} no GitHub</a></div>`
+        : '';
+
+    assetsBox.style.display = 'block';
+    assetsBox.innerHTML = `
+        <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:.04em; margin-bottom:4px;">Instaladores oficiais da release</div>
+        <div style="font-size:12px; color:var(--text2); line-height:1.45;">
+            Neste ambiente (App Desktop Tauri ou Docker), a atualização direta de código-fonte é desabilitada por segurança. Baixe o instalador oficial abaixo ou atualize a imagem do container:
+        </div>
+        ${linksHtml}
+        ${releaseLink}
+    `;
 }
 
 function showDownloadActions() {
@@ -148,11 +184,19 @@ export async function checkUpdates() {
             if (changelogPreview) {
                 changelogPreview.innerText = res.changelog || 'Sem notas de versão disponíveis.';
             }
-            showDownloadActions();
-            if (statusText) {
-                statusText.innerText = `Nova versão disponível: ${res.latest_version}. Clique em “Baixar atualização” para baixar e extrair com segurança.`;
+            if (res.self_update_allowed === false) {
+                resetUpdateUi();
+                renderReleaseAssetsFallback(res);
+                if (statusText) {
+                    statusText.innerText = `Nova versão disponível: v${res.latest_version}. Baixe o instalador oficial da release abaixo.`;
+                }
+            } else {
+                showDownloadActions();
+                if (statusText) {
+                    statusText.innerText = `Nova versão disponível: ${res.latest_version}. Clique em “Baixar atualização” para baixar e extrair com segurança.`;
+                }
+                setText('update-progress-text', 'Clique em “Baixar atualização” para baixar e extrair com segurança.');
             }
-            setText('update-progress-text', 'Clique em “Baixar atualização” para baixar e extrair com segurança.');
         } else {
             if (statusBox) statusBox.style.display = 'flex';
             if (statusText) {
@@ -385,6 +429,113 @@ export async function initAbout() {
 
     if (syncCatalogBtn) {
         syncCatalogBtn.style.display = role === 'admin' ? 'inline-flex' : 'none';
+    }
+
+    const backupCard = document.getElementById('about-backup-card');
+    if (backupCard) {
+        backupCard.style.display = role === 'admin' ? 'block' : 'none';
+        if (role === 'admin') {
+            await loadLocalBackupsList();
+        }
+    }
+}
+
+export async function loadLocalBackupsList() {
+    const box = document.getElementById('backup-history-box');
+    if (!box) return;
+    try {
+        const res = await api('/system/backups');
+        const list = res?.backups || [];
+        if (list.length === 0) {
+            box.innerHTML = 'Nenhum backup salvo localmente ainda. Os últimos 5 backups ficam protegidos com rotação automática em <code>backups/</code>.';
+            return;
+        }
+        const itemsHtml = list.slice(0, 5).map(b => {
+            const kb = Math.max(1, Math.round((b.size_bytes || 0) / 1024));
+            const dtLabel = b.created_at ? new Date(b.created_at).toLocaleString('pt-BR') : '';
+            return `<span class="badge" style="background:var(--bg4); color:var(--text2); border:1px solid var(--border); font-family:var(--mono); font-size:11px;">${escapeAttr(b.filename)} · ${kb} KB (${escapeAttr(dtLabel)})</span>`;
+        }).join(' ');
+        box.innerHTML = `<div style="margin-bottom:6px;">Últimos backups rotativos salvos no servidor (máx. 5):</div><div style="display:flex; flex-wrap:wrap; gap:6px;">${itemsHtml}</div>`;
+    } catch (_) {
+        // Silencioso se operador
+    }
+}
+
+export async function downloadSystemBackup() {
+    const btn = document.getElementById('btn-system-backup');
+    const orig = btn ? btn.innerText : 'Baixar Backup (.zip)';
+    if (btn) { btn.disabled = true; btn.innerText = 'Gerando backup...'; }
+
+    const headers = {};
+    const token = localStorage.getItem('nfse_token');
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    try {
+        showTaskToast('Backup do Sistema', 'Compactando banco de dados e certificados A1...', { autoProgress: true });
+        const res = await fetch(`${getApiBaseUrl()}/api/system/backup?include_certs=true`, {
+            method: 'POST',
+            headers,
+        });
+        if (!res.ok) {
+            let errMsg = await res.text();
+            try {
+                const parsed = JSON.parse(errMsg);
+                if (parsed?.detail) errMsg = parsed.detail;
+            } catch (_) {}
+            throw new Error(errMsg || `Erro HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const cd = res.headers.get('Content-Disposition') || '';
+        const match = cd.match(/filename="?([^";]+)"?/i);
+        const filename = match ? match[1] : `backup_nfse_${new Date().toISOString().slice(0, 10)}.zip`;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        completeTaskToast('Backup Concluído', `Arquivo ${filename} baixado com sucesso.`, 4500);
+        await loadLocalBackupsList();
+    } catch (e) {
+        failTaskToast('Falha no Backup', e.message || 'Erro ao gerar backup.');
+        await uiAlert({ title: 'Erro ao gerar backup', message: e.message, variant: 'error' });
+    } finally {
+        if (btn) { btn.disabled = false; btn.innerText = orig; }
+    }
+}
+
+export async function uploadRestoreBackup(inputEl) {
+    const file = inputEl?.files?.[0];
+    if (!file) return;
+    inputEl.value = '';
+
+    const confirmed = await uiConfirm({
+        title: 'Restaurar Backup do Sistema',
+        message: `Deseja restaurar o arquivo "${file.name}"? Os dados atuais serão substituídos após a criação automática de um snapshot de segurança pré-restore.`,
+        confirmText: 'Sim, Restaurar Backup',
+        cancelText: 'Cancelar',
+        variant: 'danger',
+    });
+    if (!confirmed) return;
+
+    try {
+        showTaskToast('Restaurando Backup', 'Validando integridade do pacote ZIP e restaurando dados...', { autoProgress: true });
+        const formData = new FormData();
+        formData.append('file', file);
+        const res = await api('/system/restore', 'POST', formData);
+        completeTaskToast(
+            'Restauração Concluída',
+            `Backup restaurado com sucesso! Snapshot de segurança salvo em: ${res.pre_restore_backup || 'backups/'}.`,
+            5000,
+        );
+        await loadLocalBackupsList();
+        if (window.App?.refresh) window.App.refresh();
+    } catch (e) {
+        failTaskToast('Falha na Restauração', e.message || 'Não foi possível restaurar o backup.');
+        await uiAlert({ title: 'Erro ao restaurar backup', message: e.message, variant: 'error' });
     }
 }
 

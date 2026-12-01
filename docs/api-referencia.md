@@ -23,9 +23,12 @@ O backend FastAPI expõe todos os endpoints sob o prefixo `/api` (além da docum
 | `GET` | `/api/audit-logs` | Consulta paginada da trilha de auditoria (`q`, `action`, `entity_type`, `actor`, `client_id`, `status`, `date_from`, `date_to`, restrito a `role == "admin"`) |
 | `GET` | `/api/system/version` | Retorna a versão atual lida do `pyproject.toml` |
 | `GET` | `/api/system/environment` | Retorna diagnóstico de implantação (dialeto do banco, modo servidor/local, diretórios configurados, status do worker e prontidão multiusuário) |
-| `GET` | `/api/system/check-update` | Consulta a última release no GitHub e compara com a versão local |
+| `GET` | `/api/system/check-update` | Consulta a última release no GitHub, retorna flag `self_update_allowed` e lista filtrada de instaladores (`assets`: `.exe`, `.msi`, `.AppImage`, `.deb`) |
 | `POST` | `/api/system/update/download` | Baixa o pacote ZIP da release em background para `release/staging/` (restrito a `role == "admin"`, bloqueado se `NFSE_DISABLE_SELF_UPDATE=1`) |
 | `POST` | `/api/system/update/apply` | Aplica os arquivos de `release/staging/` com backup transacional e reinicia (restrito a `role == "admin"`) |
+| `GET` | `/api/system/backups` | Lista os últimos backups rotativos locais salvos em `<data_dir>/backups/` (restrito a `role == "admin"`) |
+| `POST` | `/api/system/backup` | Gera e baixa backup portátil (`.zip`) contendo `manifest.json`, dump lógico JSON das tabelas e certificados A1 opcionais, sem `.env` (restrito a `role == "admin"`) |
+| `POST` | `/api/system/restore` | Valida (anti-Zip-Slip), cria snapshot pré-restore automático e restaura transacionalmente um backup `.zip` (restrito a `role == "admin"`) |
 | `GET` | `/api/system/list-folders` | Lista subdiretórios do servidor para seleção visual de pastas (restrito a `role == "admin"`) |
 | `POST` | `/api/support/message` | Encaminha mensagem de suporte via E-mail (`DEFAULT_SMTP_*` / `SUPPORT_EMAIL_TO`) e Telegram Bot (`SUPPORT_TELEGRAM_BOT_TOKEN` / `SUPPORT_TELEGRAM_CHAT_ID`) |
 
@@ -100,9 +103,9 @@ curl -X POST "http://localhost:8000/api/clients" \
 | `GET` | `/api/catalogs/servicos` | `item_lc116`, `q`, `limite` |
 | `GET` | `/api/catalogs/servicos/{c_trib_nac}` | — |
 | `GET` | `/api/catalogs/lc116` | — |
-| `GET` | `/api/catalogs/correlacoes` | `q`, `item_lc116`, `c_trib_nac`, `c_nbs`, `c_class_trib`, `indop`, `limite` |
-| `GET` | `/api/catalogs/nbs` | `q`, `item_lc116`, `apenas_anexo_viii`, `limite` (lista oficial completa com 920+ NBS) |
-| `GET` | `/api/catalogs/nbs/{c_nbs}/combinacoes` | `c_trib_nac` (retorna `cClassTrib` e `cIndOp` compatíveis no Anexo VIII ou Regra Geral) |
+| `GET` | `/api/catalogs/correlacoes` | `q`, `item_lc116`, `c_trib_nac`, `c_nbs`, `c_class_trib`, `indop`, `data_competencia` (`AAAA-MM-DD`), `limite` |
+| `GET` | `/api/catalogs/nbs` | `q`, `item_lc116`, `apenas_anexo_viii`, `limite` (lista oficial completa com 1.237+ NBS) |
+| `GET` | `/api/catalogs/nbs/{c_nbs}/combinacoes` | `c_trib_nac`, `data_competencia` (`AAAA-MM-DD` — cruzamento Anexo VIII × Calculadora RFB com vigência `V0074`) |
 | `GET` | `/api/catalogs/indop` | `data_competencia` (`AAAA-MM-DD`) |
 | `GET` | `/api/catalogs/atividades-simples` | `apenas_nfse` (`bool`), `data_competencia` (`AAAA-MM-DD` — códigos `cAtivSN` da NT 2026.005) |
 | `GET` | `/api/catalogs/simples-nacional` | — (catálogo completo do Simples Nacional: atividades, regimes, `tpRBSN` e transição) |
@@ -207,13 +210,26 @@ curl -X POST "http://localhost:8000/api/clients" \
 
 ---
 
+## 7.3. Modelos Salvos de Lote Recorrente (`/api/recurring-batches`)
+
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| `GET` | `/api/recurring-batches` | Lista modelos salvos de lote recorrente acessíveis ao usuário (`client_id` opcional) |
+| `POST` | `/api/recurring-batches` | Cria modelo salvo com serviço padrão, tomadores e valores customizados (validação anti-IDOR cruzada) |
+| `GET` | `/api/recurring-batches/{template_id}` | Obtém detalhes e itens de um modelo salvo |
+| `PUT` | `/api/recurring-batches/{template_id}` | Atualiza metadados e/ou itens do modelo salvo |
+| `DELETE` | `/api/recurring-batches/{template_id}` | Exclui um modelo salvo |
+| `POST` | `/api/recurring-batches/{template_id}/emit` | Reemite em 1 clique todas as notas do modelo via motor SSoT `AdnService.emitir_dps_lote` |
+
+---
+
 ## 8. Analytics e Relatórios (`/api/analytics`, `/api/reports`)
 
 | Método | Rota | Descrição |
 | :--- | :--- | :--- |
-| `GET` | `/api/analytics/stats` | Estatísticas consolidadas (`client_id` opcional) |
-| `GET` | `/api/analytics/chart` | Dados do gráfico por período (`7d`, `30d`, `90d`, `12m`) |
-| `GET` | `/api/analytics/ranking` | Top 5 clientes emitentes e tomadores |
+| `GET` | `/api/analytics/stats` | Estatísticas consolidadas com `client_id`, `period` (`7d`, `30d`, `90d`, `12m`), `date_mode` (`emissao` \| `competencia`) e variação anual YoY |
+| `GET` | `/api/analytics/chart` | Dados do gráfico por período (`7d`, `30d`, `90d`, `12m`), `date_mode` (`emissao` \| `competencia`) e `compare_yoy` (`bool`) |
+| `GET` | `/api/analytics/ranking` | Top 5 clientes emitentes e tomadores (`period` e `date_mode` opcionais) |
 | `POST` | `/api/analytics/enrich-xml` | Extrai valores e números de XMLs já baixados |
 | `GET` | `/api/reports/export` | Exporta relatório em `format=json|csv|xlsx` |
-| `GET` | `/api/reports/competencia` | Conferência mensal por `competencia=YYYY-MM` em `format=json|csv|xlsx` (separa notas ativas, canceladas/substituídas e pendentes na fila) |
+| `GET` | `/api/reports/competencia` | Conferência mensal por `competencia=YYYY-MM` em `format=json|csv|xlsx|pdf` (separa notas ativas, canceladas/substituídas e pendentes na fila) |

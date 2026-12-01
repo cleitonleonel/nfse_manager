@@ -1,3 +1,5 @@
+import { getApiBaseUrl } from './api.js';
+
 export function formatCnpj(val) {
     const clean = String(val || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 14);
     if (clean.length <= 2) return clean;
@@ -38,7 +40,11 @@ export function openModal(id) {
             const openOverlays = Array.from(document.querySelectorAll('.modal-overlay.open:not(#app-dialog-overlay)'));
             const top = openOverlays[openOverlays.length - 1];
             if (top) {
-                top.classList.remove('open');
+                if (top.id === 'modal-danfse-viewer') {
+                    closeDanfseModal();
+                } else {
+                    top.classList.remove('open');
+                }
             }
         });
     }
@@ -578,21 +584,26 @@ export function renderInvoiceFileButtons(invoice, emptyLabel = 'Pendente') {
     const parts = [];
     if (invoice?.xml_path) {
         parts.push(
-            `<a href="#" class="btn btn-sm btn-file-xml" onclick="window.App.triggerDownload(this.dataset.path); return false;" data-path="${escapeDialogHtml(invoice.xml_path)}" title="Download XML">` +
-            `<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>XML</a>`
+            `<button type="button" class="btn btn-sm btn-file-xml" onclick="window.App.triggerDownload(this.dataset.path)" data-path="${escapeDialogHtml(invoice.xml_path)}" title="Download XML">` +
+            `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>XML</button>`
         );
     }
     if (invoice?.pdf_path) {
         const lower = String(invoice.pdf_path).toLowerCase();
         if (lower.endsWith('.html') || lower.endsWith('.htm')) {
             parts.push(
-                `<a href="#" class="btn btn-sm btn-file-html" onclick="window.App.convertHtmlToXmlAndPdf(${invoice.id}, this.dataset.path, '${escapeDialogHtml(invoice.status || 'NORMAL')}'); return false;" data-path="${escapeDialogHtml(invoice.pdf_path)}" title="Converter HTML em XML e PDF via pynfse">` +
-                `<svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>HTML → XML/PDF</a>`
+                `<button type="button" class="btn btn-sm btn-file-html" onclick="window.App.convertHtmlToXmlAndPdf(${invoice.id}, this.dataset.path, '${escapeDialogHtml(invoice.status || 'NORMAL')}')" data-path="${escapeDialogHtml(invoice.pdf_path)}" title="Converter HTML em XML e PDF via pynfse">` +
+                `<svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>HTML → XML/PDF</button>`
             );
         } else {
+            const label = invoice?.numero ? `DANFSe #${invoice.numero}` : 'DANFSe';
             parts.push(
-                `<a href="#" class="btn btn-sm btn-file-pdf" onclick="window.App.triggerDownload(this.dataset.path); return false;" data-path="${escapeDialogHtml(invoice.pdf_path)}" title="Download PDF">` +
-                `<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>PDF</a>`
+                `<button type="button" class="btn btn-sm btn-file-view" onclick="window.App.viewDanfseModal(this.dataset.path, this.dataset.label)" data-path="${escapeDialogHtml(invoice.pdf_path)}" data-label="${escapeDialogHtml(label)}" title="Visualizar DANFSe embutida">` +
+                `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>Ver</button>`
+            );
+            parts.push(
+                `<button type="button" class="btn btn-sm btn-file-pdf" onclick="window.App.triggerDownload(this.dataset.path)" data-path="${escapeDialogHtml(invoice.pdf_path)}" title="Download PDF">` +
+                `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>PDF</button>`
             );
         }
     }
@@ -600,4 +611,118 @@ export function renderInvoiceFileButtons(invoice, emptyLabel = 'Pendente') {
         return `<span style="font-size:12px; color:var(--text3);">${escapeDialogHtml(emptyLabel)}</span>`;
     }
     return `<div class="table-actions-inline">${parts.join('')}</div>`;
+}
+
+let activeDanfseBlobUrl = null;
+let activeDanfsePath = null;
+let lastDanfseTriggerEl = null;
+
+export function closeDanfseModal() {
+    const frame = document.getElementById('danfse-pdf-frame');
+    if (frame) {
+        frame.src = 'about:blank';
+        frame.style.display = 'none';
+    }
+    if (activeDanfseBlobUrl) {
+        URL.revokeObjectURL(activeDanfseBlobUrl);
+        activeDanfseBlobUrl = null;
+    }
+    activeDanfsePath = null;
+    closeModal('modal-danfse-viewer');
+    if (lastDanfseTriggerEl && typeof lastDanfseTriggerEl.focus === 'function') {
+        try { lastDanfseTriggerEl.focus(); } catch (_) {}
+    }
+    lastDanfseTriggerEl = null;
+}
+
+export async function viewDanfseModal(path, label = 'Visualizar DANFSe') {
+    if (!path) return;
+    const modal = document.getElementById('modal-danfse-viewer');
+    const titleEl = document.getElementById('danfse-modal-title');
+    const loadingEl = document.getElementById('danfse-loading-state');
+    const frame = document.getElementById('danfse-pdf-frame');
+    const btnDownload = document.getElementById('btn-danfse-download');
+    const btnOpenTab = document.getElementById('btn-danfse-open-tab');
+    if (!modal || !frame) {
+        if (window.App?.triggerDownload) window.App.triggerDownload(path);
+        return;
+    }
+
+    lastDanfseTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    if (activeDanfseBlobUrl) {
+        URL.revokeObjectURL(activeDanfseBlobUrl);
+        activeDanfseBlobUrl = null;
+    }
+    activeDanfsePath = path;
+
+    if (titleEl) titleEl.innerText = label || 'Visualizar DANFSe';
+    if (loadingEl) {
+        loadingEl.style.display = 'flex';
+        loadingEl.innerText = 'Carregando DANFSe...';
+    }
+    frame.style.display = 'none';
+    frame.src = 'about:blank';
+
+    if (btnDownload) {
+        btnDownload.onclick = () => {
+            if (activeDanfsePath && window.App?.triggerDownload) {
+                window.App.triggerDownload(activeDanfsePath);
+            }
+        };
+    }
+    const isTauriDesktop = Boolean(window.__TAURI__ || window.__TAURI_INTERNALS__);
+    if (btnOpenTab) {
+        btnOpenTab.style.display = isTauriDesktop ? 'none' : 'inline-flex';
+        btnOpenTab.disabled = true;
+        btnOpenTab.onclick = () => {
+            if (!activeDanfseBlobUrl) return;
+            const win = window.open(activeDanfseBlobUrl, '_blank', 'noopener');
+            if (!win && activeDanfsePath && window.App?.triggerDownload) {
+                window.App.triggerDownload(activeDanfsePath);
+            }
+        };
+    }
+
+    openModal('modal-danfse-viewer');
+    requestAnimationFrame(() => btnDownload?.focus());
+
+    try {
+        const headers = {};
+        const token = localStorage.getItem('nfse_token');
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const url = `${getApiBaseUrl()}/api/download/file?path=${encodeURIComponent(path)}`;
+        const res = await fetch(url, { headers });
+        if (!res.ok) {
+            if (res.status === 401 && window.App?.logout) {
+                closeDanfseModal();
+                window.App.logout(true);
+                return;
+            }
+            let msg = await res.text();
+            try {
+                const parsed = JSON.parse(msg);
+                if (parsed?.detail) msg = parsed.detail;
+            } catch (_) {}
+            throw new Error(msg || `Erro HTTP ${res.status} ao carregar PDF.`);
+        }
+
+        const rawBlob = await res.blob();
+        const pdfBlob = rawBlob.type === 'application/pdf' ? rawBlob : new Blob([rawBlob], { type: 'application/pdf' });
+        const blobUrl = URL.createObjectURL(pdfBlob);
+        if (activeDanfsePath !== path) {
+            URL.revokeObjectURL(blobUrl);
+            return;
+        }
+        activeDanfseBlobUrl = blobUrl;
+        if (loadingEl) loadingEl.style.display = 'none';
+        frame.src = blobUrl;
+        frame.style.display = 'block';
+        if (btnOpenTab) btnOpenTab.disabled = false;
+    } catch (e) {
+        if (loadingEl) {
+            loadingEl.style.display = 'flex';
+            loadingEl.innerText = `Não foi possível exibir a DANFSe: ${e?.message || 'erro desconhecido'}`;
+        }
+    }
 }

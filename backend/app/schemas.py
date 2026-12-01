@@ -35,6 +35,8 @@ class ClientBase(BaseModel):
     smtp_from: Optional[str] = None
     smtp_tls: Optional[int] = 1
     enviar_email_automatico: Optional[int] = 0
+    email_assunto_template: Optional[str] = None
+    email_corpo_template: Optional[str] = None
 
 
 class ClientCreate(ClientBase):
@@ -76,6 +78,8 @@ class ClientUpdate(BaseModel):
     smtp_from: Optional[str] = None
     smtp_tls: Optional[int] = None
     enviar_email_automatico: Optional[int] = None
+    email_assunto_template: Optional[str] = None
+    email_corpo_template: Optional[str] = None
 
 
 class ClientResponse(ClientBase):
@@ -318,17 +322,27 @@ class DashboardStats(BaseModel):
     valor_recebidas: float
     certificados_expirando: int = 0
     certificados_vencidos: int = 0
+    date_mode: str = "emissao"
+    period: Optional[str] = None
+    valor_emitidas_yoy: float = 0.0
+    variacao_yoy_pct: Optional[float] = None
 
 
 class ChartPoint(BaseModel):
-    label: str  # Ex: "2026-05-01"
+    label: str  # Ex: "2026-05-01" ou "2026-05"
     emitidas: int
     recebidas: int
     valor: float
+    valor_yoy: float = 0.0
 
 
 class ChartData(BaseModel):
     points: List[ChartPoint]
+    date_mode: str = "emissao"
+    compare_yoy: bool = False
+    total_atual: float = 0.0
+    total_yoy: float = 0.0
+    variacao_yoy_pct: Optional[float] = None
 
 
 class SupportMessage(BaseModel):
@@ -714,3 +728,72 @@ class AuditLogListResponse(BaseModel):
     page: int = 1
     page_size: int = 25
     facets: Dict[str, List[str]] = Field(default_factory=dict)
+
+
+class RecurringBatchItemIn(BaseModel):
+    customer_id: int
+    service_item_id: Optional[int] = None
+    valor_customizado: Optional[float] = Field(None, gt=0)
+    descricao_customizada: Optional[str] = None
+    ordem: Optional[int] = None
+
+
+class RecurringBatchItemResponse(BaseModel):
+    id: int
+    customer_id: int
+    customer_documento: Optional[str] = None
+    customer_razao_social: Optional[str] = None
+    customer_email: Optional[str] = None
+    service_item_id: Optional[int] = None
+    valor_customizado: Optional[float] = None
+    descricao_customizada: Optional[str] = None
+    ordem: int = 0
+
+
+class RecurringBatchCreate(BaseModel):
+    client_id: int
+    nome: str = Field(..., min_length=2, max_length=160)
+    descricao: Optional[str] = Field(None, max_length=500)
+    service_item_id: Optional[int] = None
+    ambiente: Literal["homologacao", "producao"] = "homologacao"
+    transmitir_padrao: bool = True
+    enviar_email_padrao: bool = False
+    itens: List[RecurringBatchItemIn] = Field(..., min_length=1)
+
+
+class RecurringBatchUpdate(BaseModel):
+    nome: Optional[str] = Field(None, min_length=2, max_length=160)
+    descricao: Optional[str] = Field(None, max_length=500)
+    service_item_id: Optional[int] = None
+    ambiente: Optional[Literal["homologacao", "producao"]] = None
+    transmitir_padrao: Optional[bool] = None
+    enviar_email_padrao: Optional[bool] = None
+    itens: Optional[List[RecurringBatchItemIn]] = Field(None, min_length=1)
+
+
+class RecurringBatchResponse(BaseModel):
+    id: int
+    client_id: int
+    nome: str
+    descricao: Optional[str] = None
+    service_item_id: Optional[int] = None
+    service_item_titulo: Optional[str] = None
+    ambiente: str = "homologacao"
+    transmitir_padrao: bool = True
+    enviar_email_padrao: bool = False
+    created_by: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+    last_emitted_at: Optional[datetime] = None
+    total_itens: int = 0
+    itens: List[RecurringBatchItemResponse] = Field(default_factory=list)
+
+
+class RecurringBatchEmitRequest(BaseModel):
+    data_competencia: Optional[str] = Field(None, description="Data de competência YYYY-MM-DD (padrão = hoje)")
+    ambiente: Optional[Literal["homologacao", "producao"]] = None
+    transmitir: Optional[bool] = None
+    enviar_email: Optional[bool] = None
+    valor_override: Optional[float] = Field(None, gt=0)
+    incluir_ibscbs: bool = True
+    serie_dps: Optional[str] = None

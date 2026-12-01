@@ -123,6 +123,31 @@
         </div>
     </div>
 
+    <!-- BACKUP & RESTAURAÇÃO 1-CLIQUE (ADMIN) -->
+    <div class="card glass about-env-card" id="about-backup-card" style="display:none;">
+        <div class="env-header">
+            <div>
+                <div class="env-header-title">
+                    <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>Backup &amp; Restauração (1 Clique)</span>
+                </div>
+                <div class="env-header-sub">Exporte ou restaure um pacote ZIP portátil contendo empresas, notas, modelos recorrentes e certificados A1 (nunca expõe o arquivo .env).</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                <button type="button" class="btn btn-primary btn-sm" id="btn-system-backup" onclick="App.downloadSystemBackup()">
+                    Baixar Backup (.zip)
+                </button>
+                <label class="btn btn-secondary btn-sm" style="cursor:pointer; margin:0;" for="input-restore-backup">
+                    Restaurar Backup (.zip)
+                    <input type="file" id="input-restore-backup" accept=".zip" style="display:none;" onchange="App.uploadRestoreBackup(this)">
+                </label>
+            </div>
+        </div>
+        <div id="backup-history-box" style="font-size:12px; color:var(--text3); margin-top:8px;">
+            Os últimos 5 backups automáticos e manuais ficam salvos com rotação segura em <code>backups/</code>.
+        </div>
+    </div>
+
     <div class="card glass">
         <div style="display:flex; align-items:center; gap:18px; margin-bottom:24px; flex-wrap:wrap;">
             <div style="width:56px; height:56px; background:linear-gradient(135deg, var(--accent), #1d4ed8); border-radius:14px; display:flex; align-items:center; justify-content:center; box-shadow:0 10px 24px rgba(59,130,246,0.35); flex-shrink:0;">
@@ -239,6 +264,7 @@
                         <div style="font-size:11px; color:var(--text3); text-transform:uppercase; letter-spacing:.04em; margin-bottom:6px;">Novidades desta release</div>
                         <div id="update-changelog-preview" style="font-size:12px; color:var(--text2); line-height:1.5; max-height:120px; overflow:auto; white-space:pre-line;">-</div>
                     </div>
+                    <div id="update-release-assets" style="display:none; width:100%; background:var(--bg4); border:1px solid var(--border); border-radius:10px; padding:12px; text-align:left;"></div>
                     <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:10px; width:100%;">
                         <button class="btn btn-secondary" onclick="App.checkUpdates()" id="btn-check-update" style="min-width:170px;">
                             Verificar nova versão

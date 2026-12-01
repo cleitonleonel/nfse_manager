@@ -1,11 +1,12 @@
 import { api } from '../core/api.js';
 import { state } from '../core/state.js';
-import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm, uiPrompt, maskCnpj, maskCep, formatCnpj, formatCep } from '../core/ui.js';
+import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm, uiPrompt, maskCnpj, maskCep, formatCnpj, formatCep, escapeAttr } from '../core/ui.js';
 import { enhanceSelects } from '../core/custom-select.js';
 import { loadBatchImports } from './batch.js';
 
 let savedCustomers = [];
 let savedServices = [];
+let savedRecurringTemplates = [];
 let catalogFavorites = [];
 let catalogServicos = [];
 let catalogIndOps = [];
@@ -105,12 +106,19 @@ export function switchEmissionTab(tab) {
     if (tab === 'cadastros') renderSavedRegistriesTables();
 }
 
+function getEmissionCompetenciaIso() {
+    const raw = (document.getElementById('em-data-competencia')?.value || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+    return new Date().toISOString().slice(0, 10);
+}
+
 async function loadCatalogOptions() {
+    const compIso = getEmissionCompetenciaIso();
     try {
         const [servicos, indops, cclasstribs] = await Promise.all([
             api('/catalogs/servicos?limite=500').catch(() => []),
-            api('/catalogs/indop').catch(() => []),
-            api('/catalogs/cclasstrib?apenas_nfse=true').catch(() => []),
+            api(`/catalogs/indop?data_competencia=${encodeURIComponent(compIso)}`).catch(() => []),
+            api(`/catalogs/cclasstrib?apenas_nfse=true&data_competencia=${encodeURIComponent(compIso)}`).catch(() => []),
         ]);
         catalogServicos = servicos || [];
         catalogIndOps = indops || [];
@@ -529,8 +537,12 @@ export async function onSelectNbsOption(nbsCode) {
     showingAllClassTrib = false;
     showingAllIndOp = false;
 
+    const compIso = getEmissionCompetenciaIso();
     try {
-        const qs = ctribVal ? `?c_trib_nac=${encodeURIComponent(ctribVal)}` : '';
+        const params = new URLSearchParams();
+        if (ctribVal) params.set('c_trib_nac', ctribVal);
+        if (compIso) params.set('data_competencia', compIso);
+        const qs = params.toString() ? `?${params.toString()}` : '';
         currentNbsCombinations = await api(`/catalogs/nbs/${cleanNbs}/combinacoes${qs}`);
     } catch (_) {
         currentNbsCombinations = null;
@@ -569,8 +581,13 @@ export async function onSelectNbsOption(nbsCode) {
         const nomeCt = corr?.nome_cClassTrib
             || currentNbsCombinations?.cclasstrib_compativeis?.[0]?.nome
             || 'Classificação padrão';
+        const fonteTag = currentNbsCombinations?.regra_geral
+            ? 'Regra Geral'
+            : (currentNbsCombinations?.fonte === 'sqlite_rfb' || currentNbsCombinations?.fonte === 'calculadora_rfb'
+                ? 'Calculadora RFB / Anexo VIII'
+                : 'Anexo VIII');
         hintClass.innerHTML = qtdCt > 0
-            ? `<span>${qtdCt} opção(ões) compatível(is) com NBS ${cleanNbs} · ${escapeHtml(nomeCt)}</span>`
+            ? `<span>${qtdCt} opção(ões) vigente(s) para NBS ${cleanNbs} (${escapeHtml(fonteTag)}) · ${escapeHtml(nomeCt)}</span>`
             : `<span>${escapeHtml(nomeCt)}</span>`;
     }
     const hintIndop = document.getElementById('hint-cindop');
@@ -734,6 +751,7 @@ export async function recalculateEmissionPreview() {
     const cNBS = (document.getElementById('em-cnbs-select')?.value || document.getElementById('em-cnbs')?.value || '115021000').replace(/\D/g, '');
     const issRetido = document.getElementById('em-iss-retido')?.checked || false;
     const reterFed = document.getElementById('em-reter-federais')?.checked || false;
+    const compIso = getEmissionCompetenciaIso();
 
     try {
         const [calc, valid] = await Promise.all([
@@ -744,6 +762,7 @@ export async function recalculateEmissionPreview() {
                 cIndOp,
                 cTribNac,
                 cNBS,
+                data_competencia: compIso,
                 aliquota_iss: aliqIss,
                 iss_retido: issRetido,
                 reter_federais: reterFed,
@@ -753,6 +772,7 @@ export async function recalculateEmissionPreview() {
                 cIndOp,
                 cTribNac,
                 cNBS,
+                data_competencia: compIso,
             }).catch(() => null),
         ]);
 
@@ -764,13 +784,13 @@ export async function recalculateEmissionPreview() {
                 alertBox.style.display = 'block';
                 alertBox.style.background = 'var(--red-bg)';
                 alertBox.style.borderColor = 'var(--red)';
-                alertBox.style.color = 'var(--red)';
+                alertBox.style.color = 'var(--red-text, var(--red))';
                 alertBox.innerHTML = errs.map(e => `<strong>[${escapeHtml(e.codigo)}]</strong> ${escapeHtml(e.mensagem)}`).join('<br>');
             } else if (avisos.length > 0) {
                 alertBox.style.display = 'block';
                 alertBox.style.background = 'rgba(245, 158, 11, 0.12)';
                 alertBox.style.borderColor = 'var(--amber)';
-                alertBox.style.color = 'var(--amber)';
+                alertBox.style.color = 'var(--amber-text, var(--amber))';
                 alertBox.innerHTML = avisos.map(a => `<strong>[${escapeHtml(a.codigo)}]</strong> ${escapeHtml(a.mensagem)}`).join('<br>');
             } else {
                 alertBox.style.display = 'none';
@@ -1169,14 +1189,238 @@ export function renderLoteTab() {
     tbody.innerHTML = savedCustomers.map(c => `
         <tr>
           <td><input type="checkbox" class="lote-customer-check" value="${c.id}"></td>
-          <td style="font-family:var(--mono); font-size:12px;">${c.documento || '-'}</td>
-          <td style="font-weight:500;">${c.razao_social || '-'}</td>
-          <td>${c.email || '-'}</td>
+          <td style="font-family:var(--mono); font-size:12px;">${escapeAttr(c.documento || '-')}</td>
+          <td style="font-weight:500;">${escapeAttr(c.razao_social || '-')}</td>
+          <td>${escapeAttr(c.email || '-')}</td>
           <td>
             <input type="number" step="0.01" min="0" class="form-input lote-valor-custom" data-customer-id="${c.id}" placeholder="Padrão do serviço" style="max-width:160px; padding:6px 10px;">
           </td>
         </tr>
     `).join('');
+
+    loadRecurringTemplates();
+}
+
+export async function loadRecurringTemplates() {
+    const sel = document.getElementById('lote-template-select');
+    if (!sel) return;
+    const clientId = state.getGlobalClientId();
+    const prev = sel.value;
+    if (!clientId) {
+        savedRecurringTemplates = [];
+        sel.innerHTML = '<option value="">-- Selecione uma empresa no topo para ver modelos --</option>';
+        const metaEl = document.getElementById('lote-template-meta');
+        if (metaEl) metaEl.style.display = 'none';
+        return;
+    }
+    try {
+        const list = await api(`/recurring-batches?client_id=${clientId}`);
+        savedRecurringTemplates = Array.isArray(list) ? list : [];
+        let html = '<option value="">-- Selecionar Modelo Salvo --</option>';
+        html += savedRecurringTemplates.map(t => {
+            const count = t.total_itens ?? (t.itens || []).length;
+            const svc = t.service_item_titulo ? ` · ${t.service_item_titulo}` : '';
+            return `<option value="${t.id}">${escapeAttr(t.nome)} (${count} tomador${count === 1 ? '' : 'es'}${escapeAttr(svc)})</option>`;
+        }).join('');
+        sel.innerHTML = html;
+        if (prev && savedRecurringTemplates.some(t => String(t.id) === String(prev))) {
+            sel.value = prev;
+        }
+    } catch (e) {
+        console.warn('Erro ao carregar modelos de lote recorrente:', e);
+    }
+}
+
+export function applyRecurringTemplate() {
+    const sel = document.getElementById('lote-template-select');
+    const metaEl = document.getElementById('lote-template-meta');
+    if (!sel) return;
+    const tplId = parseInt(sel.value, 10);
+    const tpl = savedRecurringTemplates.find(t => t.id === tplId);
+    if (!tpl) {
+        if (metaEl) metaEl.style.display = 'none';
+        return;
+    }
+
+    const srvSel = document.getElementById('lote-service-select');
+    if (srvSel && tpl.service_item_id) {
+        srvSel.value = String(tpl.service_item_id);
+    }
+    const txChk = document.getElementById('lote-transmitir');
+    if (txChk) txChk.checked = Boolean(tpl.transmitir_padrao);
+    const mailChk = document.getElementById('lote-enviar-email');
+    if (mailChk) mailChk.checked = Boolean(tpl.enviar_email_padrao);
+
+    const itemByCustomer = new Map((tpl.itens || []).map(it => [String(it.customer_id), it]));
+    document.querySelectorAll('.lote-customer-check').forEach(cb => {
+        const it = itemByCustomer.get(String(cb.value));
+        cb.checked = Boolean(it);
+        const valInput = document.querySelector(`.lote-valor-custom[data-customer-id="${cb.value}"]`);
+        if (valInput) {
+            valInput.value = it && it.valor_customizado != null ? String(it.valor_customizado) : '';
+        }
+    });
+
+    if (metaEl) {
+        const lastEmit = tpl.last_emitted_at
+            ? `Última emissão: ${new Date(tpl.last_emitted_at).toLocaleString('pt-BR')}`
+            : 'Ainda não emitido';
+        metaEl.style.display = 'block';
+        metaEl.innerText = `Modelo "${tpl.nome}" carregado (${tpl.total_itens} tomadores · Ambiente: ${tpl.ambiente} · ${lastEmit}).`;
+    }
+}
+
+export async function saveCurrentLoteAsTemplate() {
+    const clientId = state.getGlobalClientId();
+    if (!clientId) {
+        await uiAlert({ title: 'Empresa não selecionada', message: 'Selecione a empresa Prestadora no topo da página.', variant: 'warning' });
+        return;
+    }
+    const serviceIdRaw = document.getElementById('lote-service-select')?.value;
+    if (!serviceIdRaw) {
+        await uiAlert({ title: 'Serviço não selecionado', message: 'Selecione um Serviço Recorrente antes de salvar o modelo.', variant: 'warning' });
+        return;
+    }
+    const selectedChecks = Array.from(document.querySelectorAll('.lote-customer-check:checked'));
+    if (selectedChecks.length === 0) {
+        await uiAlert({ title: 'Tomadores não selecionados', message: 'Marque ao menos um tomador na tabela para salvar como modelo.', variant: 'warning' });
+        return;
+    }
+
+    const nome = await uiPrompt({
+        title: 'Salvar Modelo de Lote Recorrente',
+        subtitle: `Será salvo com ${selectedChecks.length} tomador(es) selecionado(s) para reemissão mensal em 1 clique.`,
+        label: 'Nome do Modelo',
+        placeholder: 'Ex.: Mensalistas Honorários Contábeis',
+        minLength: 2,
+        confirmText: 'Salvar Modelo',
+    });
+    if (!nome) return;
+
+    const itens = selectedChecks.map((cb, idx) => {
+        const customerId = parseInt(cb.value, 10);
+        const customInput = document.querySelector(`.lote-valor-custom[data-customer-id="${customerId}"]`);
+        const rawVal = customInput?.value;
+        return {
+            customer_id: customerId,
+            service_item_id: parseInt(serviceIdRaw, 10),
+            valor_customizado: rawVal && parseFloat(rawVal) > 0 ? parseFloat(rawVal) : null,
+            ordem: idx + 1,
+        };
+    });
+
+    const ambiente = document.getElementById('em-ambiente')?.value || 'homologacao';
+    try {
+        const created = await api('/recurring-batches', 'POST', {
+            client_id: parseInt(clientId, 10),
+            nome,
+            service_item_id: parseInt(serviceIdRaw, 10),
+            ambiente,
+            transmitir_padrao: document.getElementById('lote-transmitir')?.checked ?? true,
+            enviar_email_padrao: document.getElementById('lote-enviar-email')?.checked ?? false,
+            itens,
+        });
+        await loadRecurringTemplates();
+        const sel = document.getElementById('lote-template-select');
+        if (sel && created?.id) {
+            sel.value = String(created.id);
+            applyRecurringTemplate();
+        }
+        completeTaskToast('Modelo Salvo', `Modelo "${nome}" pronto para reemissão em 1 clique.`, 4000);
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao salvar modelo', message: e.message, variant: 'error' });
+    }
+}
+
+export async function emitSelectedRecurringTemplate() {
+    const sel = document.getElementById('lote-template-select');
+    const tplId = sel ? parseInt(sel.value, 10) : NaN;
+    const tpl = savedRecurringTemplates.find(t => t.id === tplId);
+    if (!tpl) {
+        await uiAlert({ title: 'Nenhum modelo selecionado', message: 'Selecione um modelo salvo de lote recorrente.', variant: 'warning' });
+        return;
+    }
+
+    const dataCompetencia = document.getElementById('lote-competencia')?.value || new Date().toISOString().slice(0, 10);
+    const transmitir = document.getElementById('lote-transmitir')?.checked ?? tpl.transmitir_padrao;
+    const enviarEmail = document.getElementById('lote-enviar-email')?.checked ?? tpl.enviar_email_padrao;
+    const valorOverrideRaw = document.getElementById('lote-valor-override')?.value;
+
+    const ok = await uiConfirm({
+        title: `Emitir Modelo "${tpl.nome}"`,
+        message: `Confirma a emissão de ${tpl.total_itens} nota(s) para a competência ${dataCompetencia} (${transmitir ? 'com transmissão ao ADN' : 'geração offline'})?`,
+        confirmText: 'Emitir Agora',
+        variant: 'primary',
+    });
+    if (!ok) return;
+
+    try {
+        showTaskToast('Lote Recorrente', `Emitindo modelo "${tpl.nome}" (${tpl.total_itens} DPS)...`, { autoProgress: true });
+        const payload = {
+            data_competencia: dataCompetencia,
+            transmitir,
+            enviar_email: enviarEmail,
+        };
+        if (valorOverrideRaw && parseFloat(valorOverrideRaw) > 0) {
+            payload.valor_override = parseFloat(valorOverrideRaw);
+        }
+        const res = await api(`/recurring-batches/${tpl.id}/emit`, 'POST', payload);
+        completeTaskToast(
+            'Lote Recorrente Concluído',
+            `Autorizadas: ${res.autorizadas} | Contingência: ${res.fila_contingencia} | Erros: ${res.erros}`,
+            5000,
+        );
+        await Promise.all([loadFilaContingencia(), loadRecurringTemplates()]);
+
+        const resultBox = document.getElementById('lote-result-box');
+        if (resultBox) {
+            const rowsHtml = (res.resultados || []).map(r => `
+                <div style="display:flex; justify-content:space-between; gap:12px; padding:4px 0; border-bottom:1px solid var(--border);">
+                  <span>#${r.indice} (${escapeAttr(r.tomador_documento || `Tomador ${r.customer_id || '-'}`)})</span>
+                  <span style="font-family:var(--mono); font-size:11.5px;">${escapeAttr(r.status_nota)} ${escapeAttr(r.chave_acesso || r.id_dps || r.erro || '')}</span>
+                </div>
+            `).join('');
+            resultBox.style.display = 'block';
+            resultBox.innerHTML = `
+                <div style="font-weight:700; margin-bottom:8px;">
+                  Modelo "${escapeAttr(tpl.nome)}" finalizado — Total: ${res.total} | Autorizadas: ${res.autorizadas} | Contingência: ${res.fila_contingencia} | Offline: ${res.geradas_offline} | Erros: ${res.erros}
+                </div>
+                ${rowsHtml}
+            `;
+        }
+    } catch (e) {
+        failTaskToast('Erro no Lote Recorrente', e.message);
+        await uiAlert({ title: 'Erro ao emitir lote recorrente', message: e.message, variant: 'error' });
+    }
+}
+
+export async function deleteSelectedRecurringTemplate() {
+    const sel = document.getElementById('lote-template-select');
+    const tplId = sel ? parseInt(sel.value, 10) : NaN;
+    const tpl = savedRecurringTemplates.find(t => t.id === tplId);
+    if (!tpl) {
+        await uiAlert({ title: 'Nenhum modelo selecionado', message: 'Selecione o modelo que deseja excluir.', variant: 'warning' });
+        return;
+    }
+    const ok = await uiConfirm({
+        title: 'Excluir Modelo de Lote',
+        message: `Deseja remover o modelo "${tpl.nome}"? As notas já emitidas não serão afetadas.`,
+        confirmText: 'Excluir Modelo',
+        variant: 'danger',
+        icon: 'trash',
+    });
+    if (!ok) return;
+
+    try {
+        await api(`/recurring-batches/${tpl.id}`, 'DELETE');
+        if (sel) sel.value = '';
+        const metaEl = document.getElementById('lote-template-meta');
+        if (metaEl) metaEl.style.display = 'none';
+        await loadRecurringTemplates();
+        completeTaskToast('Modelo Excluído', `Modelo "${tpl.nome}" removido.`, 3000);
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao excluir modelo', message: e.message, variant: 'error' });
+    }
 }
 
 export function toggleAllLoteCustomers(masterCheckbox) {

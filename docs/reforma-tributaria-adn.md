@@ -4,17 +4,16 @@ O **NFSe Manager Pro** integra o pacote `pynfse.adn` através da camada [`AdnSer
 
 ---
 
-## 1. Catálogos Fiscais Oficiais e Atualizáveis (`/api/catalogs`)
+## 1. Catálogos Fiscais Oficiais, Cruzamento Anexo VIII × Calculadora RFB & Virada `07/12/2026` (`/api/catalogs`)
 
-A aplicação consome os catálogos oficiais mantidos pela `pynfse` (base RFB `V0073` + Anexos VII v1.03.00 e VIII v1.02.00) e permite atualizá-los diretamente na interface (**Sistema & Administração → Catálogos Tributários Oficiais**) ou via API (`/api/catalogs/sync`) sem depender de terceiros:
+A aplicação consome os catálogos oficiais mantidos pela `pynfse` (base oficial RFB **`V0074`** de `26/11/2026` + Anexos VII e VIII do Portal Nacional) e permite atualizá-los diretamente na interface (**Sistema & Administração → Catálogos Tributários Oficiais**) ou via API (`POST /api/catalogs/sync`) sem depender de terceiros:
 
 - **18 Códigos de Situação Tributária (`CST`)** do IBS/CBS (`/api/catalogs/cst`).
-- **173+ Classificações Tributárias (`cClassTrib`)** da Reforma Tributária (`/api/catalogs/cclasstrib`), com filtro por `apenas_nfse=true`, `apenas_anexo_viii=true`, vigência por `data_competencia` (`AAAA-MM-DD`), indicadores de redução de alíquota, diferimento, crédito presumido e estorno.
-- **920 Códigos NBS Oficiais** (`/api/catalogs/nbs` e `/api/catalogs/nbs/{c_nbs}/combinacoes`), cobrindo tanto os **731 NBS do Anexo VIII** quanto os demais códigos com enquadramento na **Regra Geral** (`CST 000` / `cClassTrib 000001` / `cIndOp 100301`).
+- **173 Classificações Tributárias (`cClassTrib`)** da Reforma Tributária (`/api/catalogs/cclasstrib`), com filtro por `apenas_nfse=true`, `apenas_anexo_viii=true`, vigência por `data_competencia` (`AAAA-MM-DD`), indicadores de redução de alíquota, diferimento, crédito presumido e estorno.
+- **1.237 Códigos NBS Oficiais** (`/api/catalogs/nbs` e `/api/catalogs/nbs/{c_nbs}/combinacoes?data_competencia=AAAA-MM-DD`), realizando **cruzamento real** entre o **Anexo VIII** e a **Calculadora RTC da Receita Federal** (`nbs_tabela.json`), cobrindo tanto correlações específicas quanto enquadramento na **Regra Geral** (`CST 000` / `cClassTrib 000001` / `cIndOp 100301`).
 - **338 Códigos de Tributação Nacional (`cTribNac` — 6 dígitos)** distribuídos nos 41 grupos da **LC 116/2003** (`/api/catalogs/servicos` e `/api/catalogs/lc116`), integrados na tela de emissão via seletor pesquisável.
-- **1.603+ Correlações Oficiais do Anexo VIII** cruzando `Item LC 116 x cTribNac x NBS x cIndOp x cClassTrib` (`/api/catalogs/correlacoes`), com filtro automático por `cTribNac` ou listagem completa na interface.
-- **48+ Códigos Indicadores de Operação (`cIndOp`)** combinando o Anexo VII v1.03.00 e a Calculadora RFB (`/api/catalogs/indop`, com filtro de vigência por `data_competencia`).
-- **Atividades do Simples Nacional (`cAtivSN`)** (`/api/catalogs/atividades-simples` e `/api/catalogs/simples-nacional`), seguindo a **NT 2026.005** / base RFB `V0073` com regras de Fator R, regimes de apuração e vigência.
+- **3.280 Correlações com Duas Janelas de Vigência (`V0074` — Virada dos 417 NBS em `07/12/2026`)**: o motor preserva simultaneamente a vigência até `2026-12-06` (1.677 correlações e 26 `cIndOp`) e a nova vigência a partir de `2026-12-07` (1.603 correlações e 40 `cIndOp`). Ao alterar a `data_competencia` na emissão individual, lote ou API (`/api/catalogs/correlacoes`, `/api/catalogs/indop`, `/api/tax/validate-ibscbs`), o validador bloqueia combinações expiradas ou ainda não vigentes com alertas explícitos (**`E0930`**, **`W0930`** e **`E0961`**).
+- **Atividades do Simples Nacional (`cAtivSN`)** (`/api/catalogs/atividades-simples` e `/api/catalogs/simples-nacional`), seguindo a **NT 2026.005** / base RFB `V0074` com regras de Fator R, regimes de apuração e vigência.
 
 > 💡 **Atualização em ambiente multiusuário / WTS:** As sincronizações via `POST /api/catalogs/sync` (exclusivo para administradores) salvam os arquivos JSON no diretório compartilhado definido por `NFSE_CATALOGS_DIR` (padrão `{NFSE_DATA_DIR}/catalogs`), aplicando a atualização imediatamente sem reinstalar o aplicativo.
 
@@ -62,6 +61,8 @@ Antes de gerar ou transmitir uma DPS, o validador verifica as regras da Nota Té
 - **`E0905`**: Indicador de operação `tpOper = 2` sem nota fiscal referenciada (`gRefNFSe`).
 - **`E0910`**: Indicador `indDest = 0` (destinatário é o próprio tomador) com grupo `dest` informado.
 - **`E0966`**: Classificação de doação/estorno de crédito (`410026`) sem indicador `indDoacao`.
+- **`E0930` / `W0930`**: Código `cIndOp` fora de vigência para a `data_competencia` informada (ex.: virada `V0074` em `07/12/2026`).
+- **`E0961`**: Combinação `NBS + cIndOp + cClassTrib` fora de vigência na Calculadora RFB para a `data_competencia` informada.
 
 ---
 
@@ -87,4 +88,4 @@ Antes de gerar ou transmitir uma DPS, o validador verifica as regras da Nota Té
 8. **Emissão em Lote (`/api/adn/dps/emitir-lote`) & Importação por Planilha**:
    - Permite selecionar múltiplos tomadores recorrentes na mesma competência para gerar, validar XSD, assinar e transmitir em sequência, além de importar tomadores e serviços via CSV/XLSX (`/api/customers/import`, `/api/service-items/import`) com enriquecimento automático do Anexo VIII.
 9. **Conferência Mensal por Competência (`/api/reports/competencia`)**:
-   - Consolida emitidas ativas, recebidas ativas, tributos (`ISS`, `IBS`, `CBS`), fila de contingência e exceções (`cancelada`/`substituida`) em JSON, CSV e XLSX sem somar notas canceladas no faturamento.
+   - Consolida emitidas ativas, recebidas ativas, tributos (`ISS`, `IBS`, `CBS`), fila de contingência e exceções (`cancelada`/`substituida`) em **JSON, CSV, XLSX e PDF (A4 paisagem via `fpdf2`)** sem somar notas canceladas no faturamento.

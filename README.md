@@ -7,12 +7,37 @@
 </p>
 
 <p align="center">
-  <i>Plataforma completa para gestão, sincronização, cálculo tributário (IBS/CBS e ISSQN) e emissão de NFS-e Nacional (ADN / Sefin Nacional v1.01) com backend FastAPI, banco PostgreSQL, frontend SPA e versão desktop nativa em Tauri.</i>
+  <strong>Emissor, Cofre Fiscal e Gestão Multi-CNPJ de NFS-e Nacional (Padrão ADN v1.01 + Reforma Tributária IBS/CBS)</strong><br/>
+  <i>Feito para contadores, escritórios contábeis e prestadores de serviço — gratuito, open-source, pronto para Desktop (Windows/Linux), Web/Docker e Agentes de IA (MCP).</i>
 </p>
 
 <p align="center">
-  🌐 <strong>Demo Online:</strong> <a href="https://nfse-manager.isolutionstech.com.br/" target="_blank">https://nfse-manager.isolutionstech.com.br/</a>
+  <a href="https://github.com/cleitonleonel/nfse_manager/releases/latest">
+    <img src="https://img.shields.io/badge/Download-Windows%20(.exe%20%2F%20.msi)-2563eb?style=for-the-badge&logo=windows" alt="Download Windows">
+  </a>
+  <a href="https://github.com/cleitonleonel/nfse_manager/releases/latest">
+    <img src="https://img.shields.io/badge/Download-Linux%20(.AppImage%20%2F%20.deb)-047857?style=for-the-badge&logo=linux&logoColor=white" alt="Download Linux">
+  </a>
+  <a href="https://nfse-manager.isolutionstech.com.br/">
+    <img src="https://img.shields.io/badge/Demo%20Online-Testar%20Agora-7c3aed?style=for-the-badge" alt="Demo Online">
+  </a>
 </p>
+
+<p align="center">
+  ✅ <strong>Reforma Tributária RFB V0074 (Virada 07/12/2026 — 417 NBS)</strong> ·
+  🔐 <strong>Certificado A1 (mTLS)</strong> ·
+  📄 <strong>DANFSe PDF Embutido</strong> ·
+  📦 <strong>Lotes Recorrentes em 1 Clique</strong> ·
+  🤖 <strong>Servidor MCP Oficial (37 Tools)</strong>
+</p>
+
+---
+
+## ⚡ Comece em 3 Passos (Escritório ou Uso Local)
+
+1. **Baixe o Instalador Oficial** em [Releases do GitHub](https://github.com/cleitonleonel/nfse_manager/releases/latest) (`.exe`/`.msi` para Windows ou `.AppImage`/`.deb` para Linux) — ou suba em servidor compartilhado com `docker compose up -d --build`.
+2. **Cadastre sua Empresa + Certificado A1 (`.pfx`)** em **Clientes** (com consulta automática de CNPJ alfanumérico/CEP, SMTP personalizado e alertas preventivos de vencimento do A1).
+3. **Emita, Sincronize e Feche o Mês**: emita DPS individual ou em **Lote Recorrente de 1 Clique**, acompanhe o **Dashboard (Emissão vs. Competência + Comparativo Anual YoY + Modo Privacidade)** e exporte a **Conferência Mensal em PDF, Excel ou CSV**.
 
 ---
 
@@ -35,8 +60,8 @@
 
 O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNPJs em uma única interface web ou desktop. Ele atua em duas frentes complementares através do pacote [`pynfse`](https://github.com/cleitonleonel/emissor_nfse):
 
-1. **Sincronização e Gestão via Portal Nacional**: autentica via credenciais ou Certificado Digital A1 (`.pfx`), consulta notas emitidas e recebidas por período, baixa XMLs e PDFs (com geração local offline de DANFSE quando o portal não disponibiliza o PDF), enriquece dados no banco **PostgreSQL** e exporta relatórios gerenciais.
-2. **Emissão ADN / Sefin Nacional v1.01 e Reforma Tributária (LC 214/2025 — NT 1.101)**: disponibiliza catálogos fiscais oficiais (`CST`, `cClassTrib`, `cTribNac`, `LC 116`, `Anexo VIII`, `cIndOp`), motor de cálculo e validação tributária (`ISSQN`, retenções federais e `IBS/CBS` para os cenários 2026, 2027–2032 e 2033+), construção e assinatura `XML-DSig` (`infDPS` e `infPedReg`), validação contra schemas `XSD v1.01` e transmissão mTLS de **Emissão de DPS**, **Cancelamento (`e101101`)** e **Substituição (`e105102`)**.
+1. **Sincronização e Gestão via Portal Nacional**: autentica via credenciais ou Certificado Digital A1 (`.pfx`), consulta notas emitidas e recebidas por período, baixa XMLs e PDFs (com geração local offline de DANFSE e **visualizador embutido no app**), enriquece dados no banco **PostgreSQL/SQLite** e exporta relatórios contábeis em **PDF, Excel, CSV e JSON**.
+2. **Emissão ADN / Sefin Nacional v1.01 e Reforma Tributária (LC 214/2025 — NT 1.101 — Base RFB `V0074`)**: disponibiliza catálogos fiscais oficiais (`CST`, `cClassTrib`, `cTribNac`, `LC 116`, `Anexo VIII` cruzado com a **Calculadora RFB** com suporte às duas janelas da **virada de `07/12/2026`**), motor de cálculo e validação tributária (`ISSQN`, retenções federais, `IBS/CBS` e `gTribSN` do Simples Nacional), assinatura `XML-DSig`, validação `XSD v1.01` e transmissão mTLS de **Emissão de DPS**, **Cancelamento (`e101101`)** e **Substituição (`e105102`)**.
 
 > 🌐 **Demonstração ao vivo:** teste o sistema online em [https://nfse-manager.isolutionstech.com.br/](https://nfse-manager.isolutionstech.com.br/).
 
@@ -48,43 +73,31 @@ O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNP
 ## ✨ Principais Funcionalidades
 
 - **Gestão Multi-CNPJ de Clientes**:
-  - Cadastro de credenciais do portal, upload de certificado digital A1 (`.pfx`) e senha.
-  - **Monitoramento e Alerta de Vencimento do Certificado A1 (`.pfx`)**: extração automática da data de expiração (`cert_valid_until`) e titular (`cert_subject`) no upload, banner de aviso no Dashboard quando faltar $\le 30$ dias e coluna visual de validade na listagem de clientes (`/api/clients/certificados/alertas`).
+  - Cadastro de credenciais do portal, upload de certificado digital A1 (`.pfx`) e senha criptografada em repouso (`AES/Fernet`).
+  - **Monitoramento e Alerta de Vencimento do Certificado A1 (`.pfx`)**: extração automática da data de expiração (`cert_valid_until`) e titular (`cert_subject`) no upload, banner de aviso no Dashboard quando faltar $\le 30$ dias e coluna visual de validade (`/api/clients/certificados/alertas`).
+  - **Templates Personalizáveis de E-mail por Empresa**: assunto e corpo customizáveis com variáveis dinâmicas (`{{tomador}}`, `{{prestador}}`, `{{numero}}`, `{{valor}}`, `{{competencia}}`, `{{chave}}`) e proteção contra HTML/Header Injection.
   - Configuração de parâmetros fiscais ADN v1.01 (Inscrição Municipal, código IBGE, regime tributário `normal | simples | mei`, regime de apuração SN, série e numeração de DPS, ambiente `homologacao | producao`).
-  - Personalização de diretório de saída e máscara dinâmica de pastas (`{CLIENTE}/{TIPO}/{ANO}/{MES}`).
 - **Autenticação JWT de Operadores, Isolamento Multi-Empresa (`User ↔ Client`) e Modo WTS**:
   - Utilitário `python manage.py` com comandos `makemigrations`, `migrate`, `showmigrations`, `create_admin` (`createsuperuser`) e `release`.
-  - Tela inicial obrigatória de Login/Cadastro (`#auth-screen`), controle opcional de auto-cadastro (`NFSE_ALLOW_PUBLIC_REGISTER=0`), controle de autocriação de empresas por operadores (`NFSE_ALLOW_OPERATOR_CREATE_CLIENT=0`), proteção JWT em todas as rotas de negócio da API e RBAC com isolamento por empresa vinculada (`user_clients`, `admin` vs `operador`/`manager`).
-  - Tela dedicada de **Equipe** (`frontend/views/users.html`, restrita a administradores) com vínculo de empresas por operador (`GET/POST/PATCH/DELETE /api/auth/users`), tela dedicada de **Ajuda & Suporte** (`frontend/views/help.html`) com Guia Rápido, FAQ e abertura de chamado, modal **Minha Conta** no topbar para troca da própria senha, painel de diagnóstico em **Sistema** (`/api/system/environment`) e conexão configurável com Servidor Central para uso simultâneo em **Windows Server + Área de Trabalho Remota (WTS)**.
-  - Auditoria de autoria e ambiente nas notas emitidas (`created_by_user_id`, `created_by_username`, `ambiente`), reserva transacional de `ultimo_numero_dps` (`FOR UPDATE`), persistência de tarefas em `background_tasks` e lock distribuído no worker de contingência (`pg_try_advisory_lock` / `scheduler_locks`).
-- **Sincronização e Downloads Inteligentes**:
-  - Sincronização assíncrona em background de notas `emitidas` e `recebidas` com barra de progresso em tempo real.
-  - **Cofre de Notas ADN (DistDFe / NSU via mTLS)**: sincronização incremental direta com o Ambiente Nacional da NFS-e usando o Certificado A1 (`/api/adn/cofre/sincronizar`).
-  - Download individual ou em lote (`.zip`), recuperação automática de arquivos ausentes, **conversão automática de HTML de impressão em XML SPED** e **geração local de PDF (DANFSE)** a partir do XML.
-- **Emissão de NFS-e (Individual e em Lote), Fila de Contingência, Worker Agendado e Eventos no ADN (Sefin Nacional v1.01)**:
-  - **Cadastros Recorrentes e Importação em Lote via Planilha (`/api/customers`, `/api/service-items`)**: emissão rápida em 1 clique, **download de modelos CSV/XLSX** (`/import/template`) e **importação em massa** de tomadores (incluindo CNPJ alfanumérico) e serviços com enriquecimento automático de `cNBS`, `cClassTrib`, `CST` e `cIndOp` pela matriz do Anexo VIII.
-  - **Emissão em Lote (`POST /api/adn/dps/emitir-lote` e módulo persistente `/api/batch-emission`)**:
-    - **Importação por Planilha de Notas (CSV `;`/`,` e XLSX)**: upload de notas heterogêneas em staging (`BatchImport` / `BatchImportItem`), sem transmissão automática, com **validação em 3 níveis** (Estrutural com CPF/CNPJ alfanumérico, Cadastral e Fiscal/XSD v1.01), edição/correção inline por linha (`PATCH`), processamento sequencial com estado `UNKNOWN` e consulta prévia via `consultar_dps` antes de qualquer reenvio, cancelamento e exportação CSV/XLSX.
-    - **Emissão Rápida em Lote**: seleção múltipla de tomadores cadastrados e serviço padrão na tela de emissão.
-  - **CNPJ Alfanumérico e Consulta Automática de CNPJ/CEP (`/api/lookup/*`)**: campo exclusivo para CNPJ (numérico ou alfanumérico, com máscara `XX.XXX.XXX/XXXX-XX`) e disparo automático ao completar os 14 caracteres do CNPJ ou 8 dígitos do CEP, preenchendo razão social, endereço e código IBGE de 7 dígitos.
-  - **Seletores Pesquisáveis com Catálogo Oficial Completo**: dropdown customizado (`CustomSelect`, imune ao bug de popup GTK/Linux) com busca sem acentos integrando todos os **338 serviços `cTribNac`** (41 grupos da LC 116), **920 códigos NBS oficiais** (Anexo VIII com vínculo automático + listagem completa com Regra Geral), **`cClassTrib`** aplicáveis à NFS-e (173 totais) e **48 `cIndOp`**.
-  - **Card de Conferência Prévia e Validação XSD**: prévia de impostos e validação `DPS_v1.01.xsd` antes do envio.
-  - **Fila de Contingência Offline (`/api/adn/fila`) e Worker em Background (`/api/adn/worker/*`)**: armazenamento seguro de DPS assinadas quando há queda de conexão/instabilidade na Sefin, com retransmissão manual em lote (`/api/adn/fila/reenviar`) ou automática periódica pelo `SchedulerService`.
-  - **Envio de XML + DANFSe por E-mail (`/api/adn/nfse/{id}/enviar-email`)**: disparo via SMTP próprio do Prestador (com botão **"Usar envio padrão"** carregando `DEFAULT_SMTP_*` do `.env`) ou fallback global do sistema, cabeçalho `Reply-To` para o e-mail do cliente, recuperação/download sob demanda de XML e PDF ausentes (`ensure_invoice_files`) e bloqueio HTTP `422` caso nenhum anexo esteja disponível.
-  - Cancelamento de NFS-e (`e101101`) e Substituição de NFS-e (`<subst>` + evento `e105102`).
-  - Consulta de parâmetros municipais (convênio e alíquotas por código IBGE).
-- **Motor Tributário da Reforma Tributária (NT 1.101 / LC 214/2025 / NT 2026.005)**:
-  - Catálogos oficiais embarcados e atualizáveis (`V0073`): 18 `CST`, 173 `cClassTrib`, 920 códigos `NBS`, 338 serviços `cTribNac`, subitens da `LC 116/2003`, 1.603 correlações do `Anexo VIII` v1.02.00, 48 indicadores `cIndOp` (Anexo VII v1.03.00 + Calculadora RFB) e atividades do **Simples Nacional (`cAtivSN`)**, com filtro de vigência por `data_competencia` e sincronização via API oficial RFB/`gov.br` em `NFSE_CATALOGS_DIR`.
-  - Cálculo integrado de `ISSQN`, retenções federais (`PIS`, `COFINS`, `IRRF`, `CSLL`, `INSS`), `IBS/CBS` (reduções, diferimento, crédito presumido, tributação regular e compras governamentais) e grupo **`gTribSN`** do Simples Nacional (`/api/tax/calculate-simples`).
-- **Trilha de Auditoria (`/api/audit-logs`)**:
-  - Registro auditável de logins, operações de equipe, empresas, emissões, cancelamentos, substituições, sincronizações e catálogos com consulta filtrável e paginada para administradores.
+  - Tela inicial obrigatória de Login/Cadastro (`#auth-screen`), controle opcional de auto-cadastro (`NFSE_ALLOW_PUBLIC_REGISTER=0`), proteção JWT em todas as rotas de negócio e RBAC com isolamento por empresa vinculada (`user_clients`, `admin` vs `operador`/`manager`).
+  - Tela dedicada de **Equipe** (`frontend/views/users.html`), **Ajuda & Suporte** (`frontend/views/help.html`), modal **Minha Conta**, painel de diagnóstico em **Sistema** (`/api/system/environment`) e conexão configurável com Servidor Central para uso simultâneo em **Windows Server + WTS**.
+- **Sincronização, Cofre ADN e Visualizador DANFSe Embutido**:
+  - Sincronização assíncrona em background de notas `emitidas` e `recebidas` + **Cofre de Notas ADN (DistDFe / NSU via mTLS)** (`/api/adn/cofre/sincronizar`).
+  - Download individual ou em lote (`.zip`), conversão automática de HTML em XML SPED + PDF DANFSe, **Visualizador Embutido de DANFSe (PDF)** direto na lista de notas e **Espelhamento Local** (File System Access API).
+- **Emissão de NFS-e (Individual, Planilha e Lotes Recorrentes em 1 Clique)**:
+  - **Modelos Salvos de Lote Recorrente (`/api/recurring-batches`)**: salve listas mensais de tomadores + serviço + valores customizados e reemita todo o mês em **1 clique** usando o motor SSoT `AdnService`.
+  - **Importação por Planilha de Notas (`/api/batch-emission`)**: staging persistente (CSV/XLSX) com validação em 3 níveis (Estrutural, Cadastral e Fiscal/XSD v1.01), edição inline, consulta prévia de itens `UNKNOWN` (`consultar_dps`) e exportação.
+  - **Cadastros Recorrentes (`/api/customers`, `/api/service-items`)**, consulta automática de CNPJ alfanumérico/CEP (`/api/lookup/*`), **Fila de Contingência Offline (`/api/adn/fila`)** + worker automático com lock distribuído, **Cancelamento (`e101101`)** e **Substituição (`e105102`)**.
+- **Motor Tributário da Reforma Tributária (NT 1.101 / LC 214/2025 / NT 2026.005 — Base RFB `V0074`)**:
+  - **Cruzamento Anexo VIII × Calculadora RFB & Virada de `07/12/2026`**: catálogos oficiais atualizáveis com ambas as janelas de vigência (`2026-01-01..2026-12-06` e `2026-12-07+`) para os 417 códigos NBS alterados pela `V0074`, filtro por `data_competencia`, alertas preventivos `E0930`/`W0930`/`E0961` e atualização direta via `/api/catalogs/sync`.
+  - Cálculo integrado de `ISSQN`, retenções federais (`PIS`, `COFINS`, `IRRF`, `CSLL`, `INSS`), `IBS/CBS` e grupo **`gTribSN`** do Simples Nacional (`/api/tax/calculate-simples`).
+- **Dashboard Analítico Avançado & Relatório Mensal em PDF**:
+  - Alternância **Emissão vs. Competência**, **Comparativo Anual (YoY)** nos KPIs e gráfico, **Botão "Olho" (Modo Privacidade)** persistido em `localStorage` para ocultar valores em reuniões/atendimento, e **Conferência Mensal por Competência** exportável em **PDF (`fpdf2`)**, **XLSX**, **CSV** e **JSON**.
+- **Backup & Restauração 1-Clique + Auto-Update Seguro**:
+  - **Backup/Restore 1-clique (Admin)** em ZIP portátil compatível entre SQLite e PostgreSQL 16 (dump lógico + certificados, sem `.env`, proteção anti-Zip-Slip e rotação dos últimos 5 backups).
+  - **Tauri Desktop & Updater**: infraestrutura pronta para Tauri Updater assinado (`minisign` + `latest.json` condicional no CI), encerramento seguro do sidecar antes da atualização e fallback amigável com links diretos dos instaladores da release.
 - **Servidor MCP Oficial para Agentes de IA (`mcp_server/`)**:
-  - Servidor Model Context Protocol via **`stdio`** (padrão para Antigravity, Claude Desktop, Cursor e VS Code) ou **`streamable-http`** (com trava de loopback por padrão), oferecendo **35 tools** (consultas, relatórios, catálogos RFB, cálculos tributários, sincronizações, `preview_dps` e operações ADN) herdando 100% do RBAC/auditoria da API REST e com travas fiscais *fail-closed* separadas para homologação e produção (veja [`docs/mcp.md`](docs/mcp.md)).
-- **Analytics e Relatórios**:
-  - Dashboard com KPIs financeiros, gráfico temporal (`7d`, `30d`, `90d`, `12m`), ranking de clientes e enriquecimento de notas via XML.
-  - Exportação de relatórios financeiros em **JSON**, **CSV** e **XLSX (Excel)** e **Conferência Mensal por Competência (`/api/reports/competencia`)** separando notas ativas, pendentes em fila e canceladas/substituídas sem somar valores cancelados no faturamento.
-- **Auto-Update Transacional**:
-  - Consulta de novas versões no GitHub Releases, download em background para `release/staging/`, backup automático com rollback em caso de falha e reinicialização assistida.
+  - Servidor Model Context Protocol via **`stdio`** ou **`streamable-http`** com **37 tools** (incluindo lotes recorrentes e vigência `V0074`), herdando 100% do RBAC/auditoria da API REST e com travas fiscais *fail-closed* para homologação e produção (veja [`docs/mcp.md`](docs/mcp.md)).
 
 ---
 

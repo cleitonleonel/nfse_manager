@@ -1290,3 +1290,91 @@ def test_rfb_v0073_api_endpoints_simples_art473_and_vigencia(api_client: TestCli
     assert gov_ref["ibs_mun"]["pAliqEfetMun"] == 0.0
     assert gov_ref["compras_governamentais"]["redistribuido"] is True
     assert "Art. 473" in (gov_ref.get("memoria_calculo") or "")
+
+
+def test_v0074_cruzamento_anexo_viii_calculadora_e_virada_07_12_2026(api_client: TestClient):
+    """Valida a virada V0074 de 07/12/2026 (417 NBS) no endpoint de combinações e no validador IBS/CBS."""
+    # 1. Status dos catálogos indica V0074 e data de transição 2026-12-07
+    r_status = api_client.get("/api/catalogs/status")
+    assert r_status.status_code == 200
+    status = r_status.json()
+    assert status["versao_db"] == "V0074"
+    assert "2026-12-07" in (status.get("vigencias_transicao") or [])
+
+    # 2. Combinações por NBS variam entre 2026-12-06 e 2026-12-07 (serviço financeiro 109015111)
+    r_fin_06 = api_client.get("/api/catalogs/nbs/109015111/combinacoes?data_competencia=2026-12-06")
+    assert r_fin_06.status_code == 200
+    cts_06 = {c["codigo"] for c in r_fin_06.json()["cclasstrib_compativeis"]}
+    assert "010002" in cts_06
+    assert "820007" not in cts_06
+
+    r_fin_07 = api_client.get("/api/catalogs/nbs/109015111/combinacoes?data_competencia=2026-12-07")
+    assert r_fin_07.status_code == 200
+    cts_07 = {c["codigo"] for c in r_fin_07.json()["cclasstrib_compativeis"]}
+    assert "820007" in cts_07
+    assert "010002" not in cts_07
+
+    # 3. Validador IBS/CBS aceita 020201 até 06/12 e exige 020202 em 07/12 para NBS 101021100
+    r_val_06 = api_client.post(
+        "/api/tax/validate-ibscbs",
+        json={
+            "cClassTrib": "200045",
+            "cst": "200",
+            "cIndOp": "020201",
+            "cNBS": "101021100",
+            "temImovel": True,
+            "data_competencia": "2026-12-06",
+        },
+    )
+    assert r_val_06.status_code == 200
+    assert r_val_06.json()["valido"] is True
+    assert r_val_06.json()["cruzamento_nbs"]["valido"] is True
+
+    r_val_07_old = api_client.post(
+        "/api/tax/validate-ibscbs",
+        json={
+            "cClassTrib": "200045",
+            "cst": "200",
+            "cIndOp": "020201",
+            "cNBS": "101021100",
+            "temImovel": True,
+            "data_competencia": "2026-12-07",
+        },
+    )
+    assert r_val_07_old.status_code == 200
+    assert r_val_07_old.json()["valido"] is False
+    assert any(e["codigo"] == "E0961" for e in r_val_07_old.json()["erros"])
+    assert r_val_07_old.json()["cruzamento_nbs"]["fora_de_vigencia"] is True
+
+    r_val_07_new = api_client.post(
+        "/api/tax/validate-ibscbs",
+        json={
+            "cClassTrib": "200045",
+            "cst": "200",
+            "cIndOp": "020202",
+            "cNBS": "101021100",
+            "data_competencia": "2026-12-07",
+        },
+    )
+    assert r_val_07_new.status_code == 200
+    assert r_val_07_new.json()["valido"] is True
+    assert r_val_07_new.json()["cruzamento_nbs"]["valido"] is True
+
+    # 4. NBS fora do Anexo VIII (Regra Geral) não deve emitir falso aviso ANEXO_VIII_*
+    r_rg = api_client.get("/api/catalogs/nbs?q=10101&limite=50")
+    assert r_rg.status_code == 200
+    rg_item = next((x for x in r_rg.json() if not x.get("no_anexo_viii")), None)
+    if rg_item:
+        r_val_rg = api_client.post(
+            "/api/tax/validate-ibscbs",
+            json={
+                "cClassTrib": "000001",
+                "cst": "000",
+                "cIndOp": "100301",
+                "cNBS": rg_item["cNBS"],
+                "data_competencia": "2026-12-07",
+            },
+        )
+        assert r_val_rg.status_code == 200
+        assert r_val_rg.json()["valido"] is True
+        assert not any(a["codigo"].startswith("ANEXO_VIII_") for a in r_val_rg.json().get("avisos") or [])

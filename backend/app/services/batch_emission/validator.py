@@ -93,7 +93,11 @@ def _lookup_service_item(
     )
 
 
-def build_tax_validation_request(servico: Dict[str, Any]) -> TaxValidationRequest:
+def build_tax_validation_request(
+    servico: Dict[str, Any],
+    *,
+    data_competencia: Optional[str] = None,
+) -> TaxValidationRequest:
     """Constrói `TaxValidationRequest` único a partir do dicionário `servico` resolvido do lote."""
     return TaxValidationRequest(
         cClassTrib=servico["cClassTrib"],
@@ -101,6 +105,7 @@ def build_tax_validation_request(servico: Dict[str, Any]) -> TaxValidationReques
         cIndOp=servico.get("cIndOp") or servico.get("indop") or "100301",
         cTribNac=servico.get("cTribNac"),
         cNBS=servico.get("cNBS") or None,
+        data_competencia=data_competencia,
     )
 
 
@@ -434,7 +439,7 @@ def validate_batch_item(
     )
     ano_comp = int(comp_iso[:4]) if comp_iso else datetime.datetime.now(datetime.UTC).year
 
-    tax_val = AdnService.validar_ibscbs(build_tax_validation_request(servico))
+    tax_val = AdnService.validar_ibscbs(build_tax_validation_request(servico, data_competencia=comp_iso))
     if not tax_val.get("valido"):
         for err in tax_val.get("erros") or []:
             errors.append(

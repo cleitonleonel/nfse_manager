@@ -259,15 +259,16 @@ def create_mcp_server(
         item_lc116: Optional[str] = None,
         c_nbs: Optional[str] = None,
         c_trib_nac: Optional[str] = None,
+        data_competencia: Optional[str] = None,
         apenas_anexo_viii: bool = False,
         limite: int = 50,
     ) -> Any:
-        """Pesquisa códigos NBS ou retorna as combinações compatíveis (cClassTrib/cIndOp) de um `c_nbs` específico."""
+        """Pesquisa códigos NBS ou retorna as combinações compatíveis (cClassTrib/cIndOp) de um `c_nbs` na vigência."""
         if c_nbs and c_nbs.strip():
             safe_nbs = quote(c_nbs.strip(), safe="")
             return await api.get(
                 f"/api/catalogs/nbs/{safe_nbs}/combinacoes",
-                params={"c_trib_nac": c_trib_nac},
+                params={"c_trib_nac": c_trib_nac, "data_competencia": data_competencia},
             )
         safe_limit = max(1, min(500, int(limite)))
         return await api.get(
@@ -831,5 +832,50 @@ def create_mcp_server(
             }
         )
         return await api.post("/api/adn/nfse/substituir", json_body=body)
+
+    @mcp.tool()
+    async def list_recurring_batches(client_id: Optional[int] = None) -> Any:
+        """Lista os modelos salvos de lotes recorrentes mensais acessíveis ao usuário."""
+        return await api.get("/api/recurring-batches", params={"client_id": client_id})
+
+    @mcp.tool()
+    async def emit_recurring_batch(
+        template_id: int,
+        data_competencia: Optional[str] = None,
+        ambiente: Optional[str] = None,
+        transmitir: Optional[bool] = None,
+        enviar_email: Optional[bool] = None,
+        valor_override: Optional[float] = None,
+        confirmar_emissao: bool = False,
+    ) -> Dict[str, Any]:
+        """Emite um lote recorrente salvo em 1 clique. Exige travas de emissão (`NFSE_MCP_ALLOW_EMISSION=1`) e `confirmar_emissao=True`."""
+        tid = int(template_id)
+        # Pré-checagem fail-closed ANTES de qualquer chamada HTTP ao backend
+        assert_emission_allowed(
+            cfg,
+            "emit_recurring_batch",
+            ambiente=ambiente or "homologacao",
+            confirmar=confirmar_emissao,
+            confirm_param_name="confirmar_emissao",
+        )
+        tpl = await api.get(f"/api/recurring-batches/{tid}")
+        target_amb = ambiente or (tpl.get("ambiente") if isinstance(tpl, dict) else None) or "producao"
+        amb = assert_emission_allowed(
+            cfg,
+            "emit_recurring_batch",
+            ambiente=target_amb,
+            confirmar=confirmar_emissao,
+            confirm_param_name="confirmar_emissao",
+        )
+        body = _strip_none(
+            {
+                "data_competencia": data_competencia,
+                "ambiente": amb,
+                "transmitir": transmitir,
+                "enviar_email": enviar_email,
+                "valor_override": valor_override,
+            }
+        )
+        return await api.post(f"/api/recurring-batches/{tid}/emit", json_body=body)
 
     return mcp

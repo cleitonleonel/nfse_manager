@@ -147,7 +147,7 @@ def _nota_competencia(n: Invoice) -> str:
 def export_competencia_report(
     competencia: Optional[str] = Query(None, description="Competência mensal YYYY-MM (padrão: mês atual)"),
     client_id: Optional[int] = Query(None, description="Filtrar por ID do Prestador"),
-    format: str = Query("json", description="json, csv ou xlsx"),
+    format: str = Query("json", description="json, csv, xlsx ou pdf"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -307,4 +307,179 @@ def export_competencia_report(
             headers={"Content-Disposition": f"attachment; filename=competencia_{comp_alvo}.xlsx"},
         )
 
-    raise HTTPException(status_code=400, detail="Formato não suportado. Utilize 'json', 'csv' ou 'xlsx'.")
+    if fmt == "pdf":
+        pdf_bytes = _build_competencia_pdf(
+            comp_alvo=comp_alvo,
+            resumo=resumo,
+            detalhes=detalhes,
+            prestador_label=clients_map.get(client_id, "Todas as Empresas") if client_id else "Todas as Empresas",
+        )
+        return StreamingResponse(
+            io.BytesIO(pdf_bytes),
+            media_type="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename=competencia_{comp_alvo}.pdf"},
+        )
+
+    raise HTTPException(status_code=400, detail="Formato não suportado. Utilize 'json', 'csv', 'xlsx' ou 'pdf'.")
+
+
+def _pdf_safe(text: Any, max_len: Optional[int] = None) -> str:
+    raw = str(text or "")
+    replacements = {
+        "—": "-",
+        "–": "-",
+        "•": "*",
+        "“": '"',
+        "”": '"',
+        "‘": "'",
+        "’": "'",
+        "\u00a0": " ",
+    }
+    for src, dst in replacements.items():
+        raw = raw.replace(src, dst)
+    cleaned = raw.encode("latin-1", "replace").decode("latin-1")
+    if max_len and len(cleaned) > max_len:
+        return cleaned[: max_len - 1] + "."
+    return cleaned
+
+
+def _fmt_brl(val: float) -> str:
+    s = f"{float(val or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"R$ {s}"
+
+
+def _build_competencia_pdf(
+    *,
+    comp_alvo: str,
+    resumo: Dict[str, Any],
+    detalhes: List[Dict[str, Any]],
+    prestador_label: str,
+) -> bytes:
+    """Gera relatório contábil mensal em PDF A4 paisagem via fpdf2."""
+    from fpdf import FPDF
+    from fpdf.enums import XPos, YPos
+
+    pdf = FPDF(orientation="L", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=14)
+    pdf.add_page()
+
+    # Cabeçalho
+    pdf.set_fill_color(24, 38, 66)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 14)
+    pdf.cell(
+        0,
+        10,
+        _pdf_safe(f"NFSe Manager Pro - Conferencia Mensal ({comp_alvo})"),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+        fill=True,
+    )
+    pdf.set_text_color(45, 55, 72)
+    pdf.set_font("Helvetica", "", 9)
+    gerado_em = datetime.datetime.now(datetime.UTC).strftime("%d/%m/%Y %H:%M UTC")
+    pdf.cell(
+        0,
+        6,
+        _pdf_safe(f"Prestador: {prestador_label}   |   Gerado em: {gerado_em}"),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
+    pdf.ln(2)
+
+    # Quadro de resumo financeiro & tributos
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_fill_color(238, 242, 249)
+    pdf.cell(
+        0,
+        7,
+        "Resumo Financeiro e Tributario da Competencia",
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+        fill=True,
+    )
+    pdf.set_font("Helvetica", "", 9)
+
+    kpis = [
+        ("Emitidas Ativas (Bruto)", f"{resumo['qtd_emitidas_ativas']} un. | {_fmt_brl(resumo['total_emitidas_bruto'])}"),
+        ("Emitidas Ativas (Liquido)", _fmt_brl(resumo["total_emitidas_liquido"])),
+        ("Recebidas Ativas", f"{resumo['qtd_recebidas_ativas']} un. | {_fmt_brl(resumo['total_recebidas'])}"),
+        ("Saldo Operacional", _fmt_brl(resumo["saldo_operacional"])),
+        ("Total ISSQN", _fmt_brl(resumo["total_iss"])),
+        ("Total IBS / CBS", f"{_fmt_brl(resumo['total_ibs'])} / {_fmt_brl(resumo['total_cbs'])}"),
+        ("Canceladas / Substituidas", str(resumo["qtd_canceladas_substituidas"])),
+        ("Pendentes na Fila", str(resumo["qtd_pendentes_fila"])),
+    ]
+    col_w = 69.25
+    for idx in range(0, len(kpis), 4):
+        row = kpis[idx : idx + 4]
+        pdf.set_font("Helvetica", "B", 8)
+        for label, _ in row:
+            pdf.cell(col_w, 5, _pdf_safe(label), border="TLR")
+        pdf.ln()
+        pdf.set_font("Helvetica", "", 9)
+        for _, value in row:
+            pdf.cell(col_w, 6, _pdf_safe(value), border="BLR")
+        pdf.ln()
+    pdf.ln(3)
+
+    # Tabela detalhada de notas
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.set_fill_color(238, 242, 249)
+    pdf.cell(
+        0,
+        7,
+        _pdf_safe(f"Detalhamento de Notas ({len(detalhes)} registro(s))"),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+        fill=True,
+    )
+
+    headers = [
+        ("Data", 22),
+        ("Numero", 18),
+        ("Tipo", 18),
+        ("Status", 24),
+        ("Prestador", 44),
+        ("Tomador", 53),
+        ("Bruto", 26),
+        ("ISSQN", 22),
+        ("IBS+CBS", 24),
+        ("Liquido", 26),
+    ]
+    pdf.set_fill_color(226, 232, 240)
+    pdf.set_font("Helvetica", "B", 8)
+    for title, width in headers:
+        pdf.cell(width, 6, title, border=1, fill=True, align="C")
+    pdf.ln()
+
+    pdf.set_font("Helvetica", "", 7.5)
+    if not detalhes:
+        pdf.cell(sum(w for _, w in headers), 8, "Nenhuma nota encontrada nesta competencia.", border=1, align="C")
+        pdf.ln()
+    else:
+        for idx, item in enumerate(detalhes):
+            if idx % 2 == 1:
+                pdf.set_fill_color(248, 250, 252)
+            else:
+                pdf.set_fill_color(255, 255, 255)
+            dt_raw = str(item.get("data_emissao") or "")[:10]
+            ibscbs_val = float(item.get("valor_ibs") or 0.0) + float(item.get("valor_cbs") or 0.0)
+            row_vals = [
+                (dt_raw, 22, "C"),
+                (_pdf_safe(item.get("numero") or "-", 12), 18, "C"),
+                (_pdf_safe(item.get("tipo") or "-", 10), 18, "C"),
+                (_pdf_safe(item.get("status") or "-", 14), 24, "C"),
+                (_pdf_safe(item.get("prestador") or "-", 26), 44, "L"),
+                (_pdf_safe(item.get("tomador_nome") or item.get("tomador_documento") or "-", 32), 53, "L"),
+                (_fmt_brl(item.get("valor") or 0.0), 26, "R"),
+                (_fmt_brl(item.get("valor_iss") or 0.0), 22, "R"),
+                (_fmt_brl(ibscbs_val), 24, "R"),
+                (_fmt_brl(item.get("valor_liquido") or 0.0), 26, "R"),
+            ]
+            for val_txt, width, align in row_vals:
+                pdf.cell(width, 5.5, val_txt, border=1, fill=True, align=align)
+            pdf.ln()
+
+    raw_out = pdf.output()
+    return bytes(raw_out) if isinstance(raw_out, (bytes, bytearray)) else str(raw_out).encode("latin-1")

@@ -322,8 +322,10 @@ fn resolve_target_url(app_handle: &tauri::AppHandle) -> String {
 fn main() {
     let quit = CustomMenuItem::new("quit".to_string(), "Encerrar NFSe Manager");
     let show = CustomMenuItem::new("show".to_string(), "Mostrar Janela");
+    let check_update = CustomMenuItem::new("check_update".to_string(), "Verificar Atualizações...");
     let tray_menu = SystemTrayMenu::new()
         .add_item(show)
+        .add_item(check_update)
         .add_native_item(SystemTrayMenuItem::Separator)
         .add_item(quit);
 
@@ -353,6 +355,42 @@ fn main() {
                     if let Some(window) = app.get_window("main") {
                         let _ = window.show();
                         let _ = window.set_focus();
+                    }
+                }
+                "check_update" => {
+                    #[cfg(feature = "signed-updater")]
+                    {
+                        let handle = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            // Com "dialog": true em tauri.conf.json, o próprio Tauri exibe confirmação nativa
+                            // e dispara RunEvent::Updater(UpdaterEvent::Pending) quando a instalação é aprovada
+                            // (momento seguro em que encerramos o sidecar Python).
+                            match handle.updater().check().await {
+                                Ok(update) => {
+                                    if !update.is_update_available() {
+                                        eprintln!("[tauri-updater] Aplicativo já está na versão mais recente.");
+                                    }
+                                }
+                                Err(err) => {
+                                    eprintln!("[tauri-updater] Falha ao verificar atualização: {}", err);
+                                    if let Some(window) = handle.get_window("main") {
+                                        let _ = window.show();
+                                        let _ = window.set_focus();
+                                        let _ = window.eval("window.App && window.App.showPage && window.App.showPage('about');");
+                                    }
+                                }
+                            }
+                        });
+                    }
+                    #[cfg(not(feature = "signed-updater"))]
+                    {
+                        if let Some(window) = app.get_window("main") {
+                            let _ = window.show();
+                            let _ = window.set_focus();
+                            let _ = window.eval(
+                                "if (window.App && window.App.showPage) { window.App.showPage('about').then(function(){ window.App.checkUpdates && window.App.checkUpdates(); }); }"
+                            );
+                        }
                     }
                 }
                 _ => {}
@@ -390,9 +428,15 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("error while building NFSe Manager");
 
-    app.run(|app_handle, event| {
-        if let RunEvent::Exit = event {
+    app.run(|app_handle, event| match event {
+        RunEvent::Exit => {
             app_handle.state::<SidecarState>().kill();
         }
+        #[cfg(feature = "signed-updater")]
+        RunEvent::Updater(tauri::UpdaterEvent::Pending) => {
+            // Garante encerramento do sidecar Python antes da substituição dos binários
+            app_handle.state::<SidecarState>().kill();
+        }
+        _ => {}
     });
 }

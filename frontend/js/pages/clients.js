@@ -2,6 +2,21 @@ import { api } from '../core/api.js';
 import { state } from '../core/state.js';
 import { openModal, closeModal, uiAlert, uiConfirm, completeTaskToast, escapeAttr } from '../core/ui.js';
 
+export function insertEmailVar(token) {
+    const assuntoEl = document.getElementById('c-email-assunto-tpl');
+    const corpoEl = document.getElementById('c-email-corpo-tpl');
+    const target = assuntoEl?.dataset?.lastFocus === '1' ? assuntoEl : (corpoEl || assuntoEl);
+    if (!target) return;
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? target.value.length;
+    target.value = `${target.value.slice(0, start)}${token}${target.value.slice(end)}`;
+    const pos = start + token.length;
+    target.focus();
+    if (typeof target.setSelectionRange === 'function') {
+        target.setSelectionRange(pos, pos);
+    }
+}
+
 export async function loadClients() {
     state.clients = await api('/clients');
     renderClients();
@@ -143,6 +158,10 @@ export function editClient(id) {
     if (tlsEl) tlsEl.checked = c.smtp_tls !== 0;
     const autoEl = document.getElementById('c-auto-email');
     if (autoEl) autoEl.checked = Boolean(c.enviar_email_automatico);
+    const assuntoTplEl = document.getElementById('c-email-assunto-tpl');
+    if (assuntoTplEl) assuntoTplEl.value = c.email_assunto_template || '';
+    const corpoTplEl = document.getElementById('c-email-corpo-tpl');
+    if (corpoTplEl) corpoTplEl.value = c.email_corpo_template || '';
     const smtpBadge = document.getElementById('c-smtp-status-badge');
     if (smtpBadge) {
         smtpBadge.style.display = c.smtp_configurado ? 'inline-flex' : 'none';
@@ -191,6 +210,8 @@ export async function saveClient() {
         formData.append('smtp_from', smtpFrom);
         formData.append('smtp_tls', smtpTls ? '1' : '0');
         formData.append('enviar_email_automatico', autoEmail ? '1' : '0');
+        formData.append('email_assunto_template', document.getElementById('c-email-assunto-tpl')?.value || '');
+        formData.append('email_corpo_template', document.getElementById('c-email-corpo-tpl')?.value || '');
     };
     
     try {
@@ -254,7 +275,8 @@ export async function saveClient() {
         [
             'c-cnpj', 'c-razao', 'c-desc', 'c-user', 'c-pass', 'c-cert-pass',
             'c-save-path', 'c-path-structure', 'c-email', 'c-smtp-host',
-            'c-smtp-user', 'c-smtp-pass', 'c-smtp-from'
+            'c-smtp-user', 'c-smtp-pass', 'c-smtp-from',
+            'c-email-assunto-tpl', 'c-email-corpo-tpl'
         ].forEach(id => {
             const el = document.getElementById(id);
             if (el) {

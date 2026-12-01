@@ -225,6 +225,7 @@ class AdnService:
         c_class_trib: Optional[str] = None,
         indop: Optional[str] = None,
         limite: int = 100,
+        data_competencia: Optional[str] = None,
     ):
         cls._ensure_catalogs_dir()
         return buscar_correlacoes_anexo_viii(
@@ -235,6 +236,7 @@ class AdnService:
             c_class_trib=c_class_trib,
             indop=indop,
             limite=limite,
+            data_competencia=data_competencia,
         )
 
     @classmethod
@@ -278,9 +280,15 @@ class AdnService:
         return obter_nbs(c_nbs)
 
     @classmethod
-    def validar_combinacao_nbs(cls, c_nbs: str, c_class_trib: str, c_ind_op: str) -> Dict[str, Any]:
+    def validar_combinacao_nbs(
+        cls,
+        c_nbs: str,
+        c_class_trib: str,
+        c_ind_op: str,
+        data_competencia: Optional[str] = None,
+    ) -> Dict[str, Any]:
         cls._ensure_catalogs_dir()
-        return validar_combinacao_nbs(c_nbs, c_class_trib, c_ind_op)
+        return validar_combinacao_nbs(c_nbs, c_class_trib, c_ind_op, data_competencia=data_competencia)
 
     @classmethod
     def obter_status_catalogos(cls, check_remote: bool = False) -> Dict[str, Any]:
@@ -307,104 +315,158 @@ class AdnService:
             validar_calculadora=validar_calculadora,
         )
 
+    @staticmethod
+    def _combo_vigente(item: Dict[str, Any], data_competencia: Optional[str]) -> bool:
+        if not data_competencia:
+            return not item.get("dth_fim_vig")
+        limpo = str(data_competencia).strip()
+        if "/" in limpo and len(limpo) >= 10:
+            p = limpo[:10].split("/")
+            if len(p) == 3 and len(p[2]) == 4:
+                limpo = f"{p[2]}-{p[1].zfill(2)}-{p[0].zfill(2)}"
+        data_iso = limpo[:10] if len(limpo) >= 10 else ""
+        if not data_iso:
+            return True
+        ini = str(item.get("dth_ini_vig") or "")[:10]
+        fim = str(item.get("dth_fim_vig") or "")[:10]
+        if ini and data_iso < ini:
+            return False
+        if fim and data_iso > fim:
+            return False
+        return True
+
     @classmethod
-    def listar_combinacoes_por_nbs(cls, c_nbs: str, c_trib_nac: Optional[str] = None) -> Dict[str, Any]:
-        """Retorna as opções compatíveis de cClassTrib e cIndOp para um código NBS (9 dígitos)."""
+    def listar_combinacoes_por_nbs(
+        cls,
+        c_nbs: str,
+        c_trib_nac: Optional[str] = None,
+        data_competencia: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Retorna opções compatíveis de cClassTrib e cIndOp para a NBS (merge Anexo VIII × Calculadora RFB + vigência)."""
         cls._ensure_catalogs_dir()
         nbs_clean = clean_digits(c_nbs or "").zfill(9) if clean_digits(c_nbs or "") else ""
         ctrib_clean = clean_digits(c_trib_nac or "").zfill(6) if clean_digits(c_trib_nac or "") else None
 
         correlacoes = (
-            buscar_correlacoes_anexo_viii(c_nbs=nbs_clean, c_trib_nac=ctrib_clean, limite=500)
+            buscar_correlacoes_anexo_viii(
+                c_nbs=nbs_clean,
+                c_trib_nac=ctrib_clean,
+                data_competencia=data_competencia,
+                limite=500,
+            )
             if nbs_clean
             else []
         )
         if not correlacoes and nbs_clean and ctrib_clean:
-            correlacoes = buscar_correlacoes_anexo_viii(c_nbs=nbs_clean, limite=500)
+            correlacoes = buscar_correlacoes_anexo_viii(
+                c_nbs=nbs_clean,
+                data_competencia=data_competencia,
+                limite=500,
+            )
 
         nbs_info = obter_nbs(nbs_clean) if nbs_clean else None
         indop_lookup = {
             str(i.get("cIndOp") or "").zfill(6): i.get("local_incidencia") or ""
-            for i in listar_indop()
+            for i in listar_indop(data_competencia=data_competencia)
         }
 
         cclasstrib_map: Dict[str, Dict[str, Any]] = {}
         cindop_map: Dict[str, Dict[str, Any]] = {}
-        combinacoes: List[Dict[str, Any]] = []
+        combinacoes_by_pair: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+        def _register_combo(
+            ct: str,
+            indop: str,
+            cst: str,
+            fonte: str,
+            *,
+            c_trib: Optional[str] = None,
+            nome_ct: str = "",
+            local_ind: str = "",
+            dth_ini_vig: Optional[str] = None,
+            dth_fim_vig: Optional[str] = None,
+        ) -> None:
+            if ct and ct not in cclasstrib_map:
+                meta = obter_cclasstrib(ct, data_competencia=data_competencia) or obter_cclasstrib(ct) or {}
+                cclasstrib_map[ct] = {
+                    "codigo": ct,
+                    "cst": cst or str(meta.get("cst") or ct[:3]).zfill(3),
+                    "nome": nome_ct or meta.get("nome") or f"Classificação {ct}",
+                    "nome_reduzido": meta.get("nome_reduzido") or nome_ct or "",
+                    "perc_red_ibs": meta.get("perc_red_ibs", 0.0),
+                    "perc_red_cbs": meta.get("perc_red_cbs", 0.0),
+                }
+            if indop and indop not in cindop_map:
+                cindop_map[indop] = {
+                    "cIndOp": indop,
+                    "local_incidencia": local_ind or indop_lookup.get(indop) or "Local de incidência padrão",
+                }
+            pair = (ct, indop)
+            existing = combinacoes_by_pair.get(pair)
+            if existing:
+                if existing.get("fonte") != fonte and "ambos" not in str(existing.get("fonte")):
+                    existing["fonte"] = "ambos"
+                return
+            combinacoes_by_pair[pair] = {
+                "cTribNac": c_trib,
+                "cNBS": nbs_clean,
+                "cClassTrib": ct,
+                "cst": cst or str(ct[:3]).zfill(3),
+                "indop": indop,
+                "nome_cClassTrib": nome_ct or cclasstrib_map.get(ct, {}).get("nome") or "",
+                "local_incidencia_ibs": local_ind or indop_lookup.get(indop) or "",
+                "dth_ini_vig": dth_ini_vig,
+                "dth_fim_vig": dth_fim_vig,
+                "fonte": fonte,
+            }
 
         for corr in correlacoes:
             ct = str(corr.get("cClassTrib") or "").strip().zfill(6)
             indop = str(corr.get("indop") or corr.get("cIndOp") or "").strip().zfill(6)
             cst = str(corr.get("cst") or "").strip().zfill(3) if corr.get("cst") else ""
-            if ct and ct not in cclasstrib_map:
-                meta = obter_cclasstrib(ct) or {}
-                cclasstrib_map[ct] = {
-                    "codigo": ct,
-                    "cst": cst or str(meta.get("cst") or ct[:3]).zfill(3),
-                    "nome": corr.get("nome_cClassTrib") or meta.get("nome") or f"Classificação {ct}",
-                    "nome_reduzido": meta.get("nome_reduzido") or corr.get("nome_cClassTrib") or "",
-                    "perc_red_ibs": corr.get("perc_red_ibs", meta.get("perc_red_ibs", 0.0)),
-                    "perc_red_cbs": corr.get("perc_red_cbs", meta.get("perc_red_cbs", 0.0)),
-                }
-            if indop and indop not in cindop_map:
-                cindop_map[indop] = {
-                    "cIndOp": indop,
-                    "local_incidencia": corr.get("local_incidencia_ibs")
-                    or indop_lookup.get(indop)
-                    or "Local de incidência padrão",
-                }
-            combinacoes.append(
-                {
-                    "cTribNac": corr.get("cTribNac"),
-                    "cNBS": corr.get("cNBS") or nbs_clean,
-                    "cClassTrib": ct,
-                    "cst": cst,
-                    "indop": indop,
-                    "nome_cClassTrib": corr.get("nome_cClassTrib") or "",
-                    "local_incidencia_ibs": corr.get("local_incidencia_ibs") or indop_lookup.get(indop) or "",
-                    "fonte": corr.get("fonte") or "anexo_viii",
-                }
-            )
+            if ct and indop:
+                _register_combo(
+                    ct,
+                    indop,
+                    cst,
+                    str(corr.get("fonte") or "anexo_viii"),
+                    c_trib=corr.get("cTribNac"),
+                    nome_ct=corr.get("nome_cClassTrib") or "",
+                    local_ind=corr.get("local_incidencia_ibs") or corr.get("local_incidencia") or "",
+                    dth_ini_vig=corr.get("dth_ini_vig"),
+                    dth_fim_vig=corr.get("dth_fim_vig"),
+                )
 
-        if not combinacoes and nbs_info:
-            for item in nbs_info.get("combinacoes") or []:
+        # Merge com as combinações da Calculadora RFB (nbs_tabela.json), respeitando vigência
+        if nbs_info:
+            raw_nbs_combos = nbs_info.get("combinacoes") or []
+            filtered_nbs_combos = [c for c in raw_nbs_combos if cls._combo_vigente(c, data_competencia)]
+            if not filtered_nbs_combos and not data_competencia:
+                filtered_nbs_combos = raw_nbs_combos
+            for item in filtered_nbs_combos:
                 ct = str(item.get("cClassTrib") or "").strip().zfill(6)
                 indop = str(item.get("cIndOp") or item.get("indop") or "").strip().zfill(6)
                 cst = str(item.get("cst") or "").strip().zfill(3) if item.get("cst") else ""
-                if ct and ct not in cclasstrib_map:
-                    meta = obter_cclasstrib(ct) or {}
-                    cclasstrib_map[ct] = {
-                        "codigo": ct,
-                        "cst": cst or str(meta.get("cst") or ct[:3]).zfill(3),
-                        "nome": meta.get("nome") or f"Classificação {ct}",
-                        "nome_reduzido": meta.get("nome_reduzido") or "",
-                        "perc_red_ibs": meta.get("perc_red_ibs", 0.0),
-                        "perc_red_cbs": meta.get("perc_red_cbs", 0.0),
-                    }
-                if indop and indop not in cindop_map:
-                    cindop_map[indop] = {
-                        "cIndOp": indop,
-                        "local_incidencia": indop_lookup.get(indop) or "Local de incidência padrão",
-                    }
-                combinacoes.append(
-                    {
-                        "cTribNac": ctrib_clean,
-                        "cNBS": nbs_clean,
-                        "cClassTrib": ct,
-                        "cst": cst or str(ct[:3]).zfill(3),
-                        "indop": indop,
-                        "nome_cClassTrib": cclasstrib_map.get(ct, {}).get("nome") or "",
-                        "local_incidencia_ibs": indop_lookup.get(indop) or "",
-                        "fonte": item.get("fonte") or nbs_info.get("fonte") or "regra_geral",
-                    }
-                )
+                if ct and indop:
+                    _register_combo(
+                        ct,
+                        indop,
+                        cst,
+                        str(item.get("fonte") or nbs_info.get("fonte") or "regra_geral"),
+                        c_trib=ctrib_clean,
+                        dth_ini_vig=item.get("dth_ini_vig"),
+                        dth_fim_vig=item.get("dth_fim_vig"),
+                    )
 
+        combinacoes = list(combinacoes_by_pair.values())
+        no_anexo_viii = bool(nbs_info.get("no_anexo_viii")) if nbs_info else len(correlacoes) > 0
         return {
             "c_nbs": nbs_clean,
             "c_trib_nac": ctrib_clean,
+            "data_competencia": data_competencia,
             "descricao_nbs": nbs_info.get("descricao") if nbs_info else "",
-            "no_anexo_viii": bool(nbs_info.get("no_anexo_viii")) if nbs_info else len(correlacoes) > 0,
-            "regra_geral": bool(nbs_info and not correlacoes),
+            "no_anexo_viii": no_anexo_viii,
+            "regra_geral": bool(nbs_info and not no_anexo_viii),
             "fonte": nbs_info.get("fonte") if nbs_info else ("anexo_viii" if correlacoes else ""),
             "possui_correlacoes": len(combinacoes) > 0,
             "cclasstrib_compativeis": list(cclasstrib_map.values()),
@@ -536,12 +598,35 @@ class AdnService:
             apurar_ibscbs_simples=req.apurar_ibscbs_simples,
         )
 
-        # Cruzamento próprio NBS × cClassTrib × cIndOp via Anexo VIII (aviso preventivo não bloqueante)
+        # Cruzamento próprio NBS × cClassTrib × cIndOp (Anexo VIII × Calculadora RFB + vigência)
         if req.cNBS:
-            comb = AdnService.listar_combinacoes_por_nbs(req.cNBS, req.cTribNac)
-            if comb["possui_correlacoes"]:
-                ct_limpo = clean_digits(req.cClassTrib or "").zfill(6)
-                indop_limpo = clean_digits(req.cIndOp or "").zfill(6)
+            ct_limpo = clean_digits(req.cClassTrib or "").zfill(6)
+            indop_limpo = clean_digits(req.cIndOp or "").zfill(6)
+            comb = AdnService.listar_combinacoes_por_nbs(
+                req.cNBS,
+                req.cTribNac,
+                data_competencia=req.data_competencia,
+            )
+            cruzamento = AdnService.validar_combinacao_nbs(
+                req.cNBS,
+                ct_limpo,
+                indop_limpo,
+                data_competencia=req.data_competencia,
+            )
+            res["cruzamento_nbs"] = {
+                "c_nbs": comb["c_nbs"],
+                "data_competencia": req.data_competencia,
+                "no_anexo_viii": comb["no_anexo_viii"],
+                "regra_geral": comb["regra_geral"],
+                "status_calculadora": cruzamento.get("status_calculadora"),
+                "fonte": cruzamento.get("fonte"),
+                "fora_de_vigencia": bool(cruzamento.get("fora_de_vigencia")),
+                "valido": bool(cruzamento.get("valido")),
+            }
+            ja_tem_erro_vigencia = any(
+                e.get("codigo") in {"E0961", "E0930"} for e in (res.get("erros") or [])
+            )
+            if comb["no_anexo_viii"] and comb["possui_correlacoes"] and not ja_tem_erro_vigencia:
                 cts_validos = [c["codigo"] for c in comb["cclasstrib_compativeis"]]
                 indops_validos = [i["cIndOp"] for i in comb["cindop_compativeis"]]
                 pares_validos = {(c["cClassTrib"], c["indop"]) for c in comb["combinacoes"]}
@@ -552,8 +637,10 @@ class AdnService:
                         {
                             "codigo": "ANEXO_VIII_CCLASSTRIB",
                             "mensagem": (
-                                f"cClassTrib '{ct_limpo}' não consta no Anexo VIII para a NBS '{comb['c_nbs']}'. "
-                                f"Compatíveis previstos: {', '.join(cts_validos)}."
+                                f"cClassTrib '{ct_limpo}' não consta no cruzamento Anexo VIII / Calculadora RFB "
+                                f"para a NBS '{comb['c_nbs']}'"
+                                + (f" em '{req.data_competencia}'" if req.data_competencia else "")
+                                + f". Compatíveis previstos: {', '.join(cts_validos)}."
                             ),
                         }
                     )
@@ -562,8 +649,10 @@ class AdnService:
                         {
                             "codigo": "ANEXO_VIII_INDOP",
                             "mensagem": (
-                                f"cIndOp '{indop_limpo}' não consta no Anexo VIII para a NBS '{comb['c_nbs']}'. "
-                                f"Compatíveis previstos: {', '.join(indops_validos)}."
+                                f"cIndOp '{indop_limpo}' não consta no cruzamento Anexo VIII / Calculadora RFB "
+                                f"para a NBS '{comb['c_nbs']}'"
+                                + (f" em '{req.data_competencia}'" if req.data_competencia else "")
+                                + f". Compatíveis previstos: {', '.join(indops_validos)}."
                             ),
                         }
                     )
@@ -573,7 +662,7 @@ class AdnService:
                             "codigo": "ANEXO_VIII_PAR",
                             "mensagem": (
                                 f"A combinação NBS '{comb['c_nbs']}' × cClassTrib '{ct_limpo}' × cIndOp '{indop_limpo}' "
-                                "não aparece junta na mesma linha do Anexo VIII (verifique se houve alteração por NT)."
+                                "não aparece junta na mesma linha oficial para esta vigência."
                             ),
                         }
                     )
@@ -737,6 +826,7 @@ class AdnService:
         cls,
         servico: Dict[str, Any],
         tributacao_calc: Dict[str, Any],
+        data_competencia: Optional[str] = None,
     ) -> Dict[str, Any]:
         reforma = tributacao_calc.get("reforma_tributaria") or {}
         trib_reg = servico.get("tributacao_regular") or reforma.get("tributacao_regular") or {}
@@ -766,6 +856,7 @@ class AdnService:
             indDoacao=cls._pick_int(servico.get("indDoacao"), servico.get("ind_doacao")),
             vIBSEstCred=cls._pick_float(servico.get("vIBSEstCred"), servico.get("v_ibs_est_cred")),
             vCBSEstCred=cls._pick_float(servico.get("vCBSEstCred"), servico.get("v_cbs_est_cred")),
+            data_competencia=data_competencia,
         )
         return cls.validar_ibscbs(req_val)
 
@@ -789,7 +880,11 @@ class AdnService:
         xsd_error_title: str = "XML da DPS falhou na validação XSD v1.01.",
     ) -> Tuple[str, int, str, str]:
         if incluir_ibscbs:
-            val_ibs = cls._validar_ibscbs_contexto(servico, tributacao_calc)
+            val_ibs = cls._validar_ibscbs_contexto(
+                servico,
+                tributacao_calc,
+                data_competencia=data_competencia,
+            )
             if not val_ibs.get("valido"):
                 raise HTTPException(
                     status_code=422,
@@ -1274,7 +1369,7 @@ class AdnService:
         )
 
         validacao_ibscbs = (
-            cls._validar_ibscbs_contexto(servico, tributacao_calc)
+            cls._validar_ibscbs_contexto(servico, tributacao_calc, data_competencia=req.data_competencia)
             if req.incluir_ibscbs
             else {"valido": True, "erros": [], "avisos": []}
         )

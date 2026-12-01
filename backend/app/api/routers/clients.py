@@ -413,6 +413,8 @@ def create_client(
     smtp_from: Optional[str] = Form(None),
     smtp_tls: Optional[int] = Form(1),
     enviar_email_automatico: Optional[int] = Form(0),
+    email_assunto_template: Optional[str] = Form(None),
+    email_corpo_template: Optional[str] = Form(None),
     usar_smtp_padrao: bool = Form(False),
     cert_file: UploadFile = File(None),
     db: Session = Depends(get_db),
@@ -490,6 +492,8 @@ def create_client(
         smtp_from=smtp_from,
         smtp_tls=smtp_tls if smtp_tls is not None else 1,
         enviar_email_automatico=enviar_email_automatico or 0,
+        email_assunto_template=(email_assunto_template or "").strip() or None,
+        email_corpo_template=(email_corpo_template or "").strip() or None,
     )
     try:
         db.add(db_client)
@@ -638,6 +642,8 @@ def update_client(
     smtp_from: Optional[str] = Form(None),
     smtp_tls: Optional[int] = Form(None),
     enviar_email_automatico: Optional[int] = Form(None),
+    email_assunto_template: Optional[str] = Form(None),
+    email_corpo_template: Optional[str] = Form(None),
     usar_smtp_padrao: bool = Form(False),
     cert_file: UploadFile = File(None),
     db: Session = Depends(get_db),
@@ -708,6 +714,13 @@ def update_client(
                 continue
             setattr(db_client, field, value)
             changed_fields.append(field)
+
+    if email_assunto_template is not None:
+        db_client.email_assunto_template = email_assunto_template.strip() or None
+        changed_fields.append("email_assunto_template")
+    if email_corpo_template is not None:
+        db_client.email_corpo_template = email_corpo_template.strip() or None
+        changed_fields.append("email_corpo_template")
 
     saved_cert_path = salvar_arquivo_certificado(cert_file, db_client.cnpj)
     if saved_cert_path:

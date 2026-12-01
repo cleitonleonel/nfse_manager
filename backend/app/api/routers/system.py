@@ -23,7 +23,8 @@ import zipfile
 from pathlib import Path
 
 import httpx2 as httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -40,6 +41,12 @@ from app.database import engine, get_db
 from app.models import User
 from app.schemas import SupportMessage, UpdateApplyRequest, UpdateDownloadRequest
 from app.services.audit_service import AuditService, get_client_ip
+from app.services.backup_service import (
+    MAX_RESTORE_ZIP_BYTES,
+    create_backup_zip,
+    list_local_backups,
+    restore_backup_zip,
+)
 from app.services.scheduler_service import SchedulerService
 from app.services.support_service import SupportService
 from app.version import VERSION as CURRENT_VERSION
@@ -316,16 +323,46 @@ async def send_support_message(
     )
 
 
+def _extract_installer_assets(release_data: dict) -> list[dict]:
+    """Filtra os assets de instaladores desktop (.exe, .msi, .AppImage, .deb) da release GitHub."""
+    raw_assets = release_data.get("assets") or []
+    result = []
+    for asset in raw_assets:
+        name = str(asset.get("name") or "")
+        lower = name.lower()
+        download_url = asset.get("browser_download_url")
+        if not name or not download_url:
+            continue
+        platform = None
+        if lower.endswith(".exe") or lower.endswith(".msi"):
+            platform = "windows"
+        elif lower.endswith(".appimage") or lower.endswith(".deb"):
+            platform = "linux"
+        if not platform:
+            continue
+        result.append(
+            {
+                "name": name,
+                "platform": platform,
+                "size": int(asset.get("size") or 0),
+                "download_url": download_url,
+            }
+        )
+    return result
+
+
 @router.get("/system/check-update")
 async def check_system_update():
     """Verificar atualizações do sistema."""
     local_changelog = _read_local_changelog(CURRENT_VERSION)
+    self_update_allowed = not is_self_update_disabled()
     try:
         data = _latest_release_data()
         latest_tag = (data.get("tag_name") or "").removeprefix("v")
         current_tuple = _version_tuple(CURRENT_VERSION)
         latest_tuple = _version_tuple(latest_tag)
         update_available = latest_tuple > current_tuple
+        installer_assets = _extract_installer_assets(data)
 
         if update_available:
             changelog = data.get("body") or local_changelog
@@ -342,8 +379,10 @@ async def check_system_update():
             "current_version": CURRENT_VERSION,
             "latest_version": latest_tag,
             "update_available": update_available,
+            "self_update_allowed": self_update_allowed,
             "download_url": data.get("html_url"),
             "zipball_url": data.get("zipball_url"),
+            "assets": installer_assets,
             "changelog": changelog,
             "msg": msg,
         }
@@ -352,6 +391,8 @@ async def check_system_update():
             return {
                 "current_version": CURRENT_VERSION,
                 "update_available": False,
+                "self_update_allowed": self_update_allowed,
+                "assets": [],
                 "changelog": local_changelog,
                 "error": exc.detail,
                 "msg": "Não foi possível consultar o GitHub agora.",
@@ -359,7 +400,13 @@ async def check_system_update():
         raise
     except Exception as e:
         logger.error("Erro ao verificar atualização: %s", e, exc_info=True)
-        return {"current_version": CURRENT_VERSION, "changelog": local_changelog, "error": str(e)}
+        return {
+            "current_version": CURRENT_VERSION,
+            "self_update_allowed": self_update_allowed,
+            "assets": [],
+            "changelog": local_changelog,
+            "error": str(e),
+        }
 
 
 def _is_dir_writable(path: Path) -> bool:
@@ -543,6 +590,94 @@ def get_system_version():
         "current_version": CURRENT_VERSION,
         "changelog": _read_local_changelog(CURRENT_VERSION),
     }
+
+
+@router.get("/system/backups")
+def list_system_backups(_admin: User = Depends(require_admin_user)):
+    """Lista os backups rotativos locais salvos em `<data_dir>/backups/` (restrito a admin)."""
+    return {"backups": list_local_backups()}
+
+
+@router.post("/system/backup")
+def create_system_backup(
+    request: Request,
+    include_certs: bool = Query(True, description="Incluir arquivos de certificados A1 no pacote ZIP"),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
+):
+    """Gera e baixa backup portátil (.zip) do banco e certificados sem incluir `.env` ou chaves mestras."""
+    import io
+
+    zip_bytes, filename, manifest = create_backup_zip(
+        engine,
+        include_certs=include_certs,
+        prefix="backup_nfse",
+        save_local_copy=True,
+    )
+    AuditService.record(
+        db,
+        action="system.backup",
+        entity_type="system",
+        entity_id=filename,
+        current_user=admin,
+        summary=f"Backup do sistema gerado ({filename}, {len(zip_bytes)} bytes).",
+        details={
+            "filename": filename,
+            "size_bytes": len(zip_bytes),
+            "includes_certs": include_certs,
+            "table_counts": manifest.get("table_counts"),
+        },
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+    return StreamingResponse(
+        io.BytesIO(zip_bytes),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/system/restore")
+async def restore_system_backup(
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
+):
+    """Restaura um backup ZIP gerado pelo NFSe Manager Pro (com validação anti-Zip-Slip e snapshot pré-restore)."""
+    chunks = bytearray()
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        chunks.extend(chunk)
+        if len(chunks) > MAX_RESTORE_ZIP_BYTES:
+            raise HTTPException(status_code=413, detail="Arquivo de backup excede o limite de 100 MB.")
+
+    # Encerra eventual transação de leitura da sessão ORM antes da restauração transacional em conexão dedicada
+    admin_id = getattr(admin, "id", None)
+    admin_username = getattr(admin, "username", None)
+    admin_role = getattr(admin, "role", "admin")
+    db.rollback()
+
+    result = restore_backup_zip(engine, bytes(chunks))
+    db.expire_all()
+
+    actor_snapshot = User(id=admin_id, username=admin_username, role=admin_role, is_active=1)
+    AuditService.record(
+        db,
+        action="system.restore",
+        entity_type="system",
+        entity_id=file.filename or "upload.zip",
+        current_user=actor_snapshot,
+        summary=f"Backup restaurado a partir de '{file.filename or 'upload.zip'}' (pré-backup: {result.get('pre_restore_backup')}).",
+        details=result,
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+    return result
 
 
 @router.get("/system/list-folders")

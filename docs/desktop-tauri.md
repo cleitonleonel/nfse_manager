@@ -124,3 +124,18 @@ No Windows (PowerShell), execute:
 Isso executa `.\ui\build_sidecar.ps1` (gerando `server-x86_64-pc-windows-msvc.exe`) e `npm run tauri build`, produzindo os instaladores em `ui\src-tauri\target\release\bundle\msi\` e `nsis\`.
 
 > 💡 **Build automático na nuvem**: o workflow [`.github/workflows/desktop-installers.yml`](https://github.com/cleitonleonel/nfse_manager/blob/master/.github/workflows/desktop-installers.yml) compila os instaladores para **Linux** e **Windows** automaticamente via GitHub Actions.
+
+---
+
+## 6. Auto-Update Nativo Assinado (Tauri Updater) & Fallback de Instaladores
+
+O aplicativo Desktop oferece dois modos de atualização seguros:
+
+1. **Fallback Amigável na Tela Sistema & Administração (ativo por padrão)**:
+   - Como o self-update de código-fonte é bloqueado em pacotes compilados (`NFSE_DISABLE_SELF_UPDATE=1`), o endpoint `/api/system/check-update` retorna a lista filtrada de instaladores oficiais da última release (`.exe`, `.msi`, `.AppImage`, `.deb`) e o botão **Verificar Atualizações...** no System Tray direciona para a tela **Sistema**, exibindo links diretos de download sem erros `403`.
+2. **Auto-Update Assinado com `minisign` (Opcional via GitHub Secrets)**:
+   - O `ui/src-tauri/Cargo.toml` expõe a feature `signed-updater = ["tauri/updater"]` e o `main.rs` encerra automaticamente o sidecar Python (`SidecarState::kill()`) antes de instalar a atualização para evitar bloqueio de arquivo (`server.exe`) no Windows.
+   - Para ativar o auto-update nativo assinado no CI:
+     1. Gere o par de chaves com `npx @tauri-apps/cli signer generate -w ~/.tauri/nfse_manager.key`.
+     2. Cadastre nos Secrets do repositório GitHub: `TAURI_PRIVATE_KEY`, `TAURI_KEY_PASSWORD` e `TAURI_UPDATER_PUBKEY` (conteúdo da chave pública).
+     3. Ao publicar uma nova tag `v*`, o workflow `desktop-installers.yml` ativará automaticamente `updater.active = true`, compilará com `--features signed-updater`, assinará os pacotes (`.sig`) e publicará o manifesto `latest.json` na Release.

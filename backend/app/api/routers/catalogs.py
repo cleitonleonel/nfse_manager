@@ -90,9 +90,10 @@ def get_correlacoes_anexo_viii(
     c_nbs: Optional[str] = Query(None, description="Filtrar pelo código NBS (ex: 115022000)"),
     c_class_trib: Optional[str] = Query(None, description="Filtrar pelo código cClassTrib (ex: 000001, 200029)"),
     indop: Optional[str] = Query(None, description="Filtrar pelo código cIndOp (ex: 100301)"),
+    data_competencia: Optional[str] = Query(None, description="Filtrar por vigência na data AAAA-MM-DD"),
     limite: int = Query(100, ge=1, le=2000),
 ):
-    """Busca na matriz oficial do Anexo VIII (correlações entre LC 116, NBS, INDOP e cClassTrib)."""
+    """Busca na matriz oficial do Anexo VIII / Calculadora RFB (correlações LC 116, NBS, INDOP e cClassTrib)."""
     return AdnService.buscar_correlacoes(
         q=q,
         item_lc116=item_lc116,
@@ -100,6 +101,7 @@ def get_correlacoes_anexo_viii(
         c_nbs=c_nbs,
         c_class_trib=c_class_trib,
         indop=indop,
+        data_competencia=data_competencia,
         limite=limite,
     )
 
@@ -150,9 +152,14 @@ def get_nbs_table(
 def get_nbs_combinacoes(
     c_nbs: str,
     c_trib_nac: Optional[str] = Query(None, description="Filtrar adicionalmente pelo cTribNac (6 dígitos)"),
+    data_competencia: Optional[str] = Query(None, description="Filtrar combinações vigentes na data AAAA-MM-DD"),
 ):
-    """Retorna as opções compatíveis de cClassTrib e cIndOp para a NBS informada."""
-    return AdnService.listar_combinacoes_por_nbs(c_nbs=c_nbs, c_trib_nac=c_trib_nac)
+    """Retorna as opções compatíveis de cClassTrib e cIndOp para a NBS informada (Anexo VIII × Calculadora RFB)."""
+    return AdnService.listar_combinacoes_por_nbs(
+        c_nbs=c_nbs,
+        c_trib_nac=c_trib_nac,
+        data_competencia=data_competencia,
+    )
 
 
 @router.get("/favoritos")

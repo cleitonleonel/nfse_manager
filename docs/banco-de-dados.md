@@ -129,6 +129,7 @@ erDiagram
 | `smtp_host` / `smtp_port` | `VARCHAR` / `INTEGER` | `NULL` / `587` | Servidor e porta SMTP próprio do Prestador |
 | `smtp_user` / `smtp_password` | `VARCHAR` | `NULL` | Credenciais SMTP (`smtp_password` usa `EncryptedString` AES/Fernet) |
 | `smtp_from` / `smtp_tls` / `enviar_email_automatico` | `VARCHAR` / `INTEGER` | `NULL` / `1` / `0` | Remetente, uso de STARTTLS e disparo automático na emissão |
+| `email_assunto_template` / `email_corpo_template` | `VARCHAR` | `NULL` | Templates personalizados de assunto e corpo de e-mail com placeholders `{{tomador}}`, `{{prestador}}`, `{{numero}}`, `{{valor}}`, `{{competencia}}`, `{{chave}}` |
 
 ### Tabelas `users` (Operadores) e `schema_migrations` (Controle de Migrações)
 
@@ -186,6 +187,11 @@ erDiagram
 | `action` / `entity_type` / `entity_id` | `VARCHAR` | Ação executada, domínio (`user`, `client`, `invoice`, `batch`, `system`) e identificador alvo |
 | `summary` / `details_json` | `VARCHAR` | Resumo legível e metadados JSON da operação |
 | `status` / `ip_address` | `VARCHAR` | Resultado (`success`, `error`, `denied`) e IP de origem |
+
+### Tabelas `recurring_batch_templates` e `recurring_batch_template_items` (Migração `0006`)
+
+- **`recurring_batch_templates`**: armazena modelos salvos de lote mensal recorrente por empresa (`id`, `client_id` FK `ON DELETE CASCADE`, `nome`, `descricao`, `service_item_id` FK `ON DELETE SET NULL`, `ambiente`, `transmitir_padrao`, `enviar_email_padrao`, `created_by`, `created_at`, `updated_at`, `last_emitted_at`).
+- **`recurring_batch_template_items`**: armazena os tomadores e valores customizados vinculados a cada modelo (`id`, `template_id` FK `ON DELETE CASCADE`, `customer_id` FK `ON DELETE CASCADE`, `service_item_id` FK `ON DELETE SET NULL`, `valor_customizado`, `descricao_customizada`, `ordem`).
 
 ---
 

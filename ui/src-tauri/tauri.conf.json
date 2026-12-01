@@ -84,7 +84,15 @@
       "csp": null
     },
     "updater": {
-      "active": false
+      "active": false,
+      "endpoints": [
+        "https://github.com/cleitonleonel/nfse_manager/releases/latest/download/latest.json"
+      ],
+      "dialog": true,
+      "pubkey": "",
+      "windows": {
+        "installMode": "passive"
+      }
     },
     "windows": [
       {

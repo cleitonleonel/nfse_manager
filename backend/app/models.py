@@ -120,6 +120,8 @@ class Client(Base):
     smtp_from = Column(String, nullable=True)
     smtp_tls = Column(Integer, nullable=True, default=1)
     enviar_email_automatico = Column(Integer, nullable=True, default=0)
+    email_assunto_template = Column(String, nullable=True)
+    email_corpo_template = Column(String, nullable=True)
 
     # Metadados de validade do Certificado Digital A1 (.pfx)
     cert_valid_until = Column(DateTime, nullable=True)
@@ -130,6 +132,7 @@ class Client(Base):
     service_items = relationship("ServiceItem", back_populates="client", cascade="all, delete-orphan")
     user_links = relationship("UserClient", back_populates="client", cascade="all, delete-orphan")
     batch_imports = relationship("BatchImport", back_populates="client", cascade="all, delete-orphan")
+    recurring_batches = relationship("RecurringBatchTemplate", back_populates="client", cascade="all, delete-orphan")
 
     @property
     def dias_para_vencer(self) -> int | None:
@@ -366,6 +369,61 @@ class AuditLog(Base):
     client = relationship("Client")
 
 
+class RecurringBatchTemplate(Base):
+    """Modelo salvo de lote recorrente mensal para reemissão em 1 clique."""
+
+    __tablename__ = "recurring_batch_templates"
+
+    id = Column(Integer, primary_key=True, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    nome = Column(String, nullable=False)
+    descricao = Column(String, nullable=True)
+    service_item_id = Column(Integer, ForeignKey("service_items.id", ondelete="SET NULL"), nullable=True, index=True)
+    ambiente = Column(String, nullable=False, default="homologacao")
+    transmitir_padrao = Column(Integer, nullable=False, default=1)
+    enviar_email_padrao = Column(Integer, nullable=False, default=0)
+    created_by = Column(String, nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.UTC))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.datetime.now(datetime.UTC),
+        onupdate=lambda: datetime.datetime.now(datetime.UTC),
+    )
+    last_emitted_at = Column(DateTime, nullable=True)
+
+    client = relationship("Client", back_populates="recurring_batches")
+    service_item = relationship("ServiceItem")
+    items = relationship(
+        "RecurringBatchTemplateItem",
+        back_populates="template",
+        cascade="all, delete-orphan",
+        order_by="RecurringBatchTemplateItem.ordem",
+    )
+
+
+class RecurringBatchTemplateItem(Base):
+    """Tomador e valor opcional vinculado a um modelo de lote recorrente."""
+
+    __tablename__ = "recurring_batch_template_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    template_id = Column(
+        Integer,
+        ForeignKey("recurring_batch_templates.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    customer_id = Column(Integer, ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True)
+    service_item_id = Column(Integer, ForeignKey("service_items.id", ondelete="SET NULL"), nullable=True, index=True)
+    valor_customizado = Column(Float, nullable=True)
+    descricao_customizada = Column(String, nullable=True)
+    ordem = Column(Integer, nullable=False, default=0)
+
+    template = relationship("RecurringBatchTemplate", back_populates="items")
+    customer = relationship("Customer")
+    service_item = relationship("ServiceItem")
+
+
 PG_FK_PARITY_SPECS = (
     ("batch_import_items", "batch_id", "batch_imports", "id", "CASCADE"),
     ("batch_import_items", "invoice_id", "invoices", "id", "SET NULL"),
@@ -376,6 +434,11 @@ PG_FK_PARITY_SPECS = (
     ("batch_imports", "client_id", "clients", "id", "CASCADE"),
     ("audit_logs", "actor_user_id", "users", "id", "SET NULL"),
     ("audit_logs", "client_id", "clients", "id", "SET NULL"),
+    ("recurring_batch_templates", "client_id", "clients", "id", "CASCADE"),
+    ("recurring_batch_templates", "service_item_id", "service_items", "id", "SET NULL"),
+    ("recurring_batch_template_items", "template_id", "recurring_batch_templates", "id", "CASCADE"),
+    ("recurring_batch_template_items", "customer_id", "customers", "id", "CASCADE"),
+    ("recurring_batch_template_items", "service_item_id", "service_items", "id", "SET NULL"),
 )
 
 ADDITIVE_INDEX_SPECS = (
@@ -391,6 +454,9 @@ ADDITIVE_INDEX_SPECS = (
     ("audit_logs", "ix_audit_logs_entity_type", "entity_type"),
     ("audit_logs", "ix_audit_logs_entity_id", "entity_id"),
     ("audit_logs", "ix_audit_logs_status", "status"),
+    ("recurring_batch_templates", "ix_recurring_batch_templates_client_id", "client_id"),
+    ("recurring_batch_template_items", "ix_recurring_batch_template_items_template_id", "template_id"),
+    ("recurring_batch_template_items", "ix_recurring_batch_template_items_customer_id", "customer_id"),
 )
 
 
@@ -520,6 +586,8 @@ def init_db():
         ("smtp_from", "VARCHAR"),
         ("smtp_tls", "INTEGER"),
         ("enviar_email_automatico", "INTEGER"),
+        ("email_assunto_template", "VARCHAR"),
+        ("email_corpo_template", "VARCHAR"),
         ("cert_valid_until", "TIMESTAMP"),
         ("cert_subject", "VARCHAR"),
         ("save_path", "VARCHAR"),

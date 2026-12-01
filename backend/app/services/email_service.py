@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from email.message import EmailMessage
 import html
+import json
 import os
 from pathlib import Path
+import re
 import smtplib
 from typing import Any, Dict, Optional
 
@@ -13,6 +15,55 @@ from fastapi import HTTPException
 
 from app.core.config import load_dotenv_if_present
 from app.models import Client, Invoice
+
+EMAIL_TEMPLATE_PLACEHOLDERS = (
+    "{{tomador}}",
+    "{{prestador}}",
+    "{{numero}}",
+    "{{valor}}",
+    "{{competencia}}",
+    "{{chave}}",
+)
+
+
+def _format_brl(value: Optional[float]) -> str:
+    return f"R$ {float(value or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _sanitize_smtp_header(value: Optional[str]) -> str:
+    """Remove CR/LF e caracteres de controle para evitar SMTP Header Injection e ValueError no EmailMessage."""
+    cleaned = re.sub(r"[\r\n\u2028\u2029\x00-\x1f\x7f]+", " ", str(value or ""))
+    return re.sub(r"\s{2,}", " ", cleaned).strip()
+
+
+def _validate_single_email(raw: Optional[str], field_label: str = "e-mail") -> str:
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    if re.search(r"[\r\n\u2028\u2029\x00-\x1f\x7f,;]", val) or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", val):
+        raise HTTPException(status_code=400, detail=f"Endereço de {field_label} inválido.")
+    return val
+
+
+def _extract_competencia_label(invoice: Invoice) -> str:
+    if invoice.payload_dps_json:
+        try:
+            payload = json.loads(invoice.payload_dps_json)
+            dc = str(payload.get("data_competencia") or "").strip()
+            if re.match(r"^\d{4}-\d{2}-\d{2}", dc):
+                return f"{dc[5:7]}/{dc[0:4]}"
+            if re.match(r"^\d{4}-\d{2}$", dc):
+                return f"{dc[5:7]}/{dc[0:4]}"
+            if dc:
+                return dc
+        except Exception:
+            pass
+    if invoice.data_emissao:
+        try:
+            return invoice.data_emissao.strftime("%m/%Y")
+        except Exception:
+            pass
+    return "-"
 
 
 class EmailService:
@@ -81,36 +132,84 @@ class EmailService:
         return None
 
     @staticmethod
+    def renderizar_template(
+        template_text: Optional[str],
+        client_db: Client,
+        invoice: Invoice,
+        *,
+        escape_html: bool = False,
+        single_line: bool = False,
+    ) -> str:
+        """Substitui placeholders {{tomador}}, {{prestador}}, {{numero}}, {{valor}}, {{competencia}} e {{chave}}."""
+        raw = (template_text or "").strip()
+        if not raw:
+            return ""
+        mapping = {
+            "tomador": str(invoice.tomador_nome or "Cliente"),
+            "prestador": str(client_db.razao_social or ""),
+            "numero": str(invoice.numero or "-"),
+            "valor": _format_brl(invoice.valor),
+            "competencia": _extract_competencia_label(invoice),
+            "chave": str(invoice.chave or "-"),
+        }
+
+        def _repl(match: re.Match[str]) -> str:
+            key = match.group(1).strip().lower()
+            val = mapping.get(key)
+            if val is None:
+                return match.group(0)
+            return val
+
+        rendered = re.sub(r"\{\{\s*([a-zA-Z0-9_]+)\s*\}\}", _repl, raw)
+        if single_line:
+            rendered = re.sub(r"[\r\n]+", " ", rendered).strip()
+        if escape_html:
+            return html.escape(rendered).replace("\n", "<br>")
+        return rendered
+
+    @staticmethod
     def montar_html_resumo(client_db: Client, invoice: Invoice, mensagem_extra: Optional[str] = None) -> str:
-        valor_bruto = f"R$ {(invoice.valor or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        valor_liq = (
-            f"R$ {(invoice.valor_liquido or invoice.valor or 0.0):,.2f}".replace(",", "X")
-            .replace(".", ",")
-            .replace("X", ".")
+        valor_bruto = _format_brl(invoice.valor)
+        valor_liq = _format_brl(invoice.valor_liquido or invoice.valor)
+        iss = _format_brl(invoice.valor_iss)
+        ibs = _format_brl(invoice.valor_ibs)
+        cbs = _format_brl(invoice.valor_cbs)
+
+        msg_html = ""
+        if mensagem_extra:
+            msg_html = EmailService.renderizar_template(mensagem_extra, client_db, invoice, escape_html=True)
+        elif getattr(client_db, "email_corpo_template", None):
+            msg_html = EmailService.renderizar_template(
+                client_db.email_corpo_template,
+                client_db,
+                invoice,
+                escape_html=True,
+            )
+
+        bloco_msg = (
+            f"<div style='margin: 14px 0; padding: 12px 14px; background: #f8fafc; border-left: 3px solid #3b82f6; border-radius: 6px; color: #334155; font-size: 13.5px; line-height: 1.55;'>{msg_html}</div>"
+            if msg_html
+            else ""
         )
-        iss = f"R$ {(invoice.valor_iss or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        ibs = f"R$ {(invoice.valor_ibs or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        cbs = f"R$ {(invoice.valor_cbs or 0.0):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        bloco_msg = f"<p style='margin: 12px 0; color: #334155;'>{mensagem_extra}</p>" if mensagem_extra else ""
 
         return f"""
         <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden;">
             <div style="background: #0f172a; color: #ffffff; padding: 20px 24px;">
                 <h2 style="margin: 0; font-size: 18px;">Nota Fiscal de Serviço Eletrônica (NFS-e Nacional)</h2>
-                <p style="margin: 4px 0 0; font-size: 13px; color: #94a3b8;">{client_db.razao_social} — CNPJ: {client_db.cnpj}</p>
+                <p style="margin: 4px 0 0; font-size: 13px; color: #94a3b8;">{html.escape(client_db.razao_social or "")} — CNPJ: {html.escape(client_db.cnpj or "")}</p>
             </div>
             <div style="padding: 24px; background: #ffffff; color: #1e293b;">
-                <p style="margin-top: 0;">Olá, <strong>{invoice.tomador_nome or "Cliente"}</strong>,</p>
+                <p style="margin-top: 0;">Olá, <strong>{html.escape(invoice.tomador_nome or "Cliente")}</strong>,</p>
                 <p>Seguem em anexo o arquivo <strong>XML</strong> e o <strong>DANFSe (PDF)</strong> referentes à Nota Fiscal de Serviço Eletrônica emitida.</p>
                 {bloco_msg}
                 <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-size: 13px;">
                     <tr style="background: #f8fafc;">
                         <td style="padding: 8px 12px; border: 1px solid #e2e8f0;"><strong>Número / DPS</strong></td>
-                        <td style="padding: 8px 12px; border: 1px solid #e2e8f0;">{invoice.numero or "-"} (Série {invoice.serie_dps or "900"})</td>
+                        <td style="padding: 8px 12px; border: 1px solid #e2e8f0;">{html.escape(str(invoice.numero or "-"))} (Série {html.escape(str(invoice.serie_dps or "900"))})</td>
                     </tr>
                     <tr>
                         <td style="padding: 8px 12px; border: 1px solid #e2e8f0;"><strong>Chave de Acesso</strong></td>
-                        <td style="padding: 8px 12px; border: 1px solid #e2e8f0; font-family: monospace; word-break: break-all;">{invoice.chave or "-"}</td>
+                        <td style="padding: 8px 12px; border: 1px solid #e2e8f0; font-family: monospace; word-break: break-all;">{html.escape(str(invoice.chave or "-"))}</td>
                     </tr>
                     <tr style="background: #f8fafc;">
                         <td style="padding: 8px 12px; border: 1px solid #e2e8f0;"><strong>Valor dos Serviços</strong></td>
@@ -139,7 +238,7 @@ class EmailService:
         assunto: Optional[str] = None,
         mensagem: Optional[str] = None,
     ) -> Dict[str, Any]:
-        email_to = (destinatario or invoice.tomador_email or "").strip()
+        email_to = _validate_single_email(destinatario or invoice.tomador_email, "destinatário")
         if not email_to:
             raise HTTPException(
                 status_code=400,
@@ -157,17 +256,34 @@ class EmailService:
             )
 
         msg = EmailMessage()
-        msg["Subject"] = assunto or f"NFS-e #{invoice.numero} - {client_db.razao_social}"
-        nome_remetente = (client_db.razao_social or "NFSe Manager").replace('"', "")
-        msg["From"] = f'"{nome_remetente}" <{smtp_cfg["from_addr"]}>'
+        assunto_final = cls.renderizar_template(
+            assunto or getattr(client_db, "email_assunto_template", None),
+            client_db,
+            invoice,
+            escape_html=False,
+            single_line=True,
+        )
+        msg["Subject"] = _sanitize_smtp_header(
+            assunto_final or f"NFS-e #{invoice.numero} - {client_db.razao_social}"
+        )
+        nome_remetente = _sanitize_smtp_header(client_db.razao_social or "NFSe Manager").replace('"', "")
+        from_addr = _validate_single_email(smtp_cfg["from_addr"], "remetente SMTP")
+        msg["From"] = f'"{nome_remetente}" <{from_addr}>'
         msg["To"] = email_to
         if client_db.email:
-            msg["Reply-To"] = client_db.email.strip()
+            reply_to = _sanitize_smtp_header(client_db.email)
+            if re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", reply_to):
+                msg["Reply-To"] = reply_to
 
         corpo_html = cls.montar_html_resumo(client_db, invoice, mensagem_extra=mensagem)
-        msg.set_content(
-            f"Segue em anexo a NFS-e #{invoice.numero} (Chave: {invoice.chave}) emitida por {client_db.razao_social}."
+        texto_extra = cls.renderizar_template(
+            mensagem or getattr(client_db, "email_corpo_template", None),
+            client_db,
+            invoice,
+            escape_html=False,
         )
+        texto_base = f"Segue em anexo a NFS-e #{invoice.numero} (Chave: {invoice.chave}) emitida por {client_db.razao_social}."
+        msg.set_content(f"{texto_extra}\n\n{texto_base}" if texto_extra else texto_base)
         msg.add_alternative(corpo_html, subtype="html")
 
         from app.api.routers.downloads import _resolve_existing_path
@@ -285,11 +401,14 @@ class EmailService:
             raise RuntimeError("SMTP padrão do sistema não configurado (DEFAULT_SMTP_HOST/USER/PASSWORD).")
 
         msg = EmailMessage()
-        msg["Subject"] = f"[NFSe Manager Pro] Suporte / Feedback - {remetente_email}"
-        msg["From"] = f'"NFSe Manager Pro Suporte" <{smtp_cfg["from_addr"]}>'
-        msg["To"] = destinatario
-        if remetente_email:
-            msg["Reply-To"] = remetente_email.strip()
+        clean_remetente = _sanitize_smtp_header(remetente_email)
+        clean_dest = _validate_single_email(destinatario, "destinatário de suporte")
+        from_addr = _validate_single_email(smtp_cfg["from_addr"], "remetente SMTP")
+        msg["Subject"] = _sanitize_smtp_header(f"[NFSe Manager Pro] Suporte / Feedback - {clean_remetente}")
+        msg["From"] = f'"NFSe Manager Pro Suporte" <{from_addr}>'
+        msg["To"] = clean_dest
+        if clean_remetente and re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", clean_remetente):
+            msg["Reply-To"] = clean_remetente
 
         wpp_txt = whatsapp or "-"
         op_txt = operador or "-"

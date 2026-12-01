@@ -55,7 +55,7 @@ poetry install --with mcp
 | `NFSE_MCP_ALLOW_EMISSION=1` + `NFSE_MCP_ALLOW_PRODUCTION_EMISSION=1` + `confirmar_*=True` | Liberado | Liberado | **Liberado** | **Liberado** |
 
 !!! warning "Proteção contra bypass de produção (fail-closed)"
-    As tools `retry_emission_queue`, `cancel_nfse` e `substitute_nfse` inspecionam os metadados reais da nota (e `ambiente_padrao` do cliente na fila) antes de executar. Se o registro alvo for de **produção** ou tiver ambiente indefinido, exigem automaticamente `NFSE_MCP_ALLOW_PRODUCTION_EMISSION=1` e confirmação explícita.
+    As tools `retry_emission_queue`, `cancel_nfse`, `substitute_nfse` e `emit_recurring_batch` inspecionam os metadados reais da nota/modelo (e `ambiente_padrao` do cliente na fila) antes de executar. Se o registro alvo for de **produção** ou tiver ambiente indefinido, exigem automaticamente `NFSE_MCP_ALLOW_PRODUCTION_EMISSION=1` e confirmação explícita (com pré-checagem *fail-closed* antes de qualquer chamada HTTP).
 
 ---
 
@@ -134,4 +134,4 @@ Exemplo compatível com **Antigravity**, **Claude Desktop**, **Cursor** ou **VS 
 | **Catálogos RFB & ADN** | `get_catalogs_status`, `search_services_ctribnac`, `search_nbs`, `search_cclasstrib`, `list_cst_and_indop`, `get_simples_nacional_catalog`, `get_municipal_params` |
 | **Cálculos Tributários** | `calculate_taxes`, `calculate_simples_nacional`, `validate_ibscbs` |
 | **Sincronização & Fila** | `sync_client_invoices`, `sync_adn_cofre`, `get_task_status`, `sync_official_catalogs`, `list_emission_queue`, `query_queue_invoice`, `retry_emission_queue` |
-| **Emissão ADN v1.01** | `preview_dps` *(dry-run sempre liberado)*, `emit_dps`, `cancel_nfse`, `substitute_nfse` |
+| **Emissão ADN v1.01** | `preview_dps` *(dry-run sempre liberado)*, `emit_dps`, `cancel_nfse`, `substitute_nfse`, `list_recurring_batches`, `emit_recurring_batch` |

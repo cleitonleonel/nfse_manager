@@ -43,9 +43,15 @@
 }
 .btn-sm svg { width: 13.5px; height: 13.5px; }
 
+.btn:focus-visible,
+.btn-ghost:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .btn-file-xml {
   background: var(--green-bg);
-  color: var(--green);
+  color: var(--green-text);
   border-color: rgba(16, 185, 129, 0.28);
   text-decoration: none;
 }
@@ -56,7 +62,7 @@
 }
 .btn-file-pdf {
   background: rgba(59, 130, 246, 0.14);
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: rgba(59, 130, 246, 0.28);
   text-decoration: none;
 }
@@ -65,9 +71,25 @@
   border-color: var(--accent);
   transform: translateY(-1px);
 }
+.btn-file-view {
+  background: rgba(139, 92, 246, 0.14);
+  color: #a78bfa;
+  border-color: rgba(139, 92, 246, 0.28);
+  text-decoration: none;
+}
+body.theme-light .btn-file-view {
+  background: rgba(109, 40, 217, 0.1);
+  color: #6d28d9;
+  border-color: rgba(109, 40, 217, 0.26);
+}
+.btn-file-view:hover {
+  background: rgba(139, 92, 246, 0.24);
+  border-color: #8b5cf6;
+  transform: translateY(-1px);
+}
 .btn-file-html {
   background: var(--amber-bg);
-  color: var(--amber);
+  color: var(--amber-text);
   border-color: rgba(245, 158, 11, 0.28);
   text-decoration: none;
 }
