@@ -11,10 +11,10 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-nfse_db}
       POSTGRES_USER: ${POSTGRES_USER:-nfse_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nfse_pass}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD forte no arquivo .env}
       TZ: America/Sao_Paulo
     ports:
-      - "${POSTGRES_PORT:-5434}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     volumes:
       - nfse_postgres_data:/var/lib/postgresql/data
     healthcheck:

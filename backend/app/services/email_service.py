@@ -4,17 +4,19 @@ from __future__ import annotations
 
 from email.message import EmailMessage
 import html
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import smtplib
+import socket
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.core.config import is_desktop_smtp_ui_allowed, load_dotenv_if_present
+from app.core.config import allow_private_smtp, is_desktop_smtp_ui_allowed, load_dotenv_if_present
 from app.database import SessionLocal, engine
 from app.models import Client, Invoice, SystemSetting
 
@@ -47,6 +49,59 @@ def _validate_single_email(raw: Optional[str], field_label: str = "e-mail") -> s
     if re.search(r"[\r\n\u2028\u2029\x00-\x1f\x7f,;]", val) or not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", val):
         raise HTTPException(status_code=400, detail=f"Endereço de {field_label} inválido.")
     return val
+
+
+def _is_blocked_ssrf_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    return bool(
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    )
+
+
+def _validate_smtp_host_ssrf(host: str, port: int) -> None:
+    """Bloqueia destinos SMTP em loopback/rede privada/link-local (proteção SSRF), salvo `NFSE_ALLOW_PRIVATE_SMTP=1`."""
+    if allow_private_smtp():
+        return
+    clean = (host or "").strip().strip("[]").lower()
+    if not clean:
+        raise HTTPException(status_code=400, detail="Servidor SMTP (host) inválido.")
+    if clean in {"localhost", "localhost.localdomain", "ip6-localhost", "ip6-loopback"} or clean.endswith(".local"):
+        raise HTTPException(
+            status_code=400,
+            detail="Servidor SMTP apontando para endereço local/privado bloqueado por segurança (SSRF).",
+        )
+    try:
+        ip_lit = ipaddress.ip_address(clean)
+        if _is_blocked_ssrf_ip(ip_lit):
+            raise HTTPException(
+                status_code=400,
+                detail="Servidor SMTP apontando para endereço IP privado/loopback/metadados bloqueado por segurança (SSRF).",
+            )
+        return
+    except ValueError:
+        pass
+
+    try:
+        infos = socket.getaddrinfo(clean, int(port or 587), type=socket.SOCK_STREAM)
+    except OSError:
+        # Host não resolvido localmente (ex.: ambiente offline ou teste com SMTP mockado)
+        return
+
+    for info in infos:
+        addr = info[4][0]
+        try:
+            resolved_ip = ipaddress.ip_address(addr.split("%", 1)[0])
+        except ValueError:
+            continue
+        if _is_blocked_ssrf_ip(resolved_ip):
+            raise HTTPException(
+                status_code=400,
+                detail="Servidor SMTP resolve para endereço privado/loopback bloqueado por segurança (SSRF).",
+            )
 
 
 def _extract_competencia_label(invoice: Invoice) -> str:
@@ -277,6 +332,7 @@ class EmailService:
             return {"sucesso": True, "mensagem": f"Conexão autenticada e e-mail de teste enviado para {dest}."}
 
         # Apenas valida conexão + STARTTLS + login sem disparar mensagem
+        _validate_smtp_host_ssrf(smtp_cfg["host"], smtp_cfg["port"])
         smtp_cls = smtplib.SMTP_SSL if smtp_cfg["port"] == 465 else smtplib.SMTP
         in_auth = False
         try:
@@ -556,6 +612,7 @@ class EmailService:
         user = smtp_cfg["user"]
         use_tls = bool(smtp_cfg["tls"])
 
+        _validate_smtp_host_ssrf(host, port)
         smtp_cls = smtplib.SMTP_SSL if port == 465 else smtplib.SMTP
         in_auth = False
 

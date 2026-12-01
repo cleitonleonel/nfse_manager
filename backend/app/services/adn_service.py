@@ -16,7 +16,6 @@ from pathlib import Path
 import re
 import threading
 from typing import Any, Dict, List, Optional, Tuple
-import xml.etree.ElementTree as ET
 
 from fastapi import HTTPException
 from sqlalchemy import false as sa_false, func, or_, update
@@ -28,6 +27,7 @@ from app.core.config import (
     resolve_storage_path,
     to_storage_relative_path,
 )
+from app.core.security import parse_xml_safe, read_pfx_bytes
 from app.models import Client, Customer, Invoice, ServiceItem, User
 from app.schemas import (
     CancelarNfseRequest,
@@ -717,7 +717,8 @@ class AdnService:
             cert_file = resolve_storage_path(client_db.cert_path, kind="certs")
             if cert_file and cert_file.exists():
                 try:
-                    signer = DpsSigner(pfx_path=str(cert_file), pfx_password=client_db.cert_password or "")
+                    pfx_bytes = read_pfx_bytes(cert_file)
+                    signer = DpsSigner(pfx_data=pfx_bytes, pfx_password=client_db.cert_password or "")
                 except Exception as exc:
                     raise HTTPException(
                         status_code=400,
@@ -2668,16 +2669,16 @@ class AdnService:
 
         from pynfse.xml_parser import extrair_dados_nfse
 
-        def _local_tag(el: ET.Element) -> str:
+        def _local_tag(el: Any) -> str:
             return el.tag.split("}")[-1] if "}" in el.tag else el.tag
 
-        def _find_text(root: ET.Element, tag_name: str) -> Optional[str]:
+        def _find_text(root: Any, tag_name: str) -> Optional[str]:
             for elem in root.iter():
                 if _local_tag(elem) == tag_name and elem.text and elem.text.strip():
                     return elem.text.strip()
             return None
 
-        def _find_first_el(root: ET.Element, tag_name: str) -> Optional[ET.Element]:
+        def _find_first_el(root: Any, tag_name: str) -> Optional[Any]:
             for elem in root.iter():
                 if _local_tag(elem) == tag_name:
                     return elem
@@ -2735,10 +2736,10 @@ class AdnService:
                 if not xml_descompactado:
                     continue
 
-                root_xml: Optional[ET.Element] = None
+                root_xml = None
                 try:
-                    root_xml = ET.fromstring(xml_descompactado)
-                except ET.ParseError:
+                    root_xml = parse_xml_safe(xml_descompactado)
+                except Exception:
                     root_xml = None
 
                 root_tag = _local_tag(root_xml) if root_xml is not None else ""

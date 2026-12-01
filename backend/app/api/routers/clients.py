@@ -37,6 +37,7 @@ from app.core.config import (
     resolve_storage_path,
     to_storage_relative_path,
 )
+from app.core.security import ensure_restrictive_permissions, read_pfx_bytes, write_encrypted_pfx
 from app.database import engine, get_db
 from app.models import BatchImport, BatchImportItem, Client, Invoice, User
 from app.schemas import ClientResponse
@@ -126,37 +127,67 @@ def _validate_client_save_path(
     )
 
 
+MAX_CERT_UPLOAD_BYTES = 5 * 1024 * 1024  # 5 MB
+ALLOWED_CERT_EXTENSIONS = {".pfx", ".p12"}
+
+
 def salvar_arquivo_certificado(cert_file: UploadFile, cnpj: str) -> Optional[str]:
     """
-    Salva com segurança o arquivo de certificado do cliente em uma pasta dedicada por CNPJ
-    (ex: `{certs_dir}/{safe_cnpj}/{safe_filename}`) e retorna o caminho relativo portável.
+    Valida e salva com segurança o arquivo de certificado A1 (`.pfx`/`.p12`) do cliente em uma pasta
+    dedicada por CNPJ, com limite de tamanho (5 MB), cifragem em repouso e permissões restritas (`0600`).
     """
     if not cert_file or not cert_file.filename:
         return None
 
+    raw_filename = Path(cert_file.filename).name
+    ext = Path(raw_filename).suffix.lower()
+    if ext not in ALLOWED_CERT_EXTENSIONS:
+        raise HTTPException(
+            status_code=400,
+            detail="Formato de certificado inválido. Envie apenas arquivos .pfx ou .p12.",
+        )
+
+    # Lê em blocos com limite máximo para evitar DoS por upload gigante
+    chunks = bytearray()
+    while True:
+        chunk = cert_file.file.read(256 * 1024)
+        if not chunk:
+            break
+        chunks.extend(chunk)
+        if len(chunks) > MAX_CERT_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="O arquivo de certificado excede o limite máximo permitido de 5 MB.",
+            )
+    if not chunks:
+        raise HTTPException(status_code=400, detail="O arquivo de certificado enviado está vazio.")
+
     certs_dir = get_certs_dir()
+    certs_dir.mkdir(parents=True, exist_ok=True)
+    ensure_restrictive_permissions(certs_dir, is_dir=True)
+
     safe_cnpj = _normalize_cnpj_key(cnpj)
     if not safe_cnpj:
         safe_cnpj = "cliente_sem_cnpj"
 
     client_cert_dir = certs_dir / safe_cnpj
     client_cert_dir.mkdir(parents=True, exist_ok=True)
+    ensure_restrictive_permissions(client_cert_dir, is_dir=True)
 
-    # Limpa certificados anteriores na pasta do cliente para não acumular arquivos
+    safe_filename = "".join(c for c in raw_filename if c.isalnum() or c in "._- ")
+    if safe_filename.strip(". ") in ("", ".", "..") or Path(safe_filename).suffix.lower() not in ALLOWED_CERT_EXTENSIONS:
+        safe_filename = f"certificado{ext}"
+
+    cert_file_path = client_cert_dir / safe_filename
+    write_encrypted_pfx(cert_file_path, bytes(chunks))
+
+    # Limpa certificados anteriores somente após a gravação atômica do novo arquivo
     for existing_file in client_cert_dir.iterdir():
-        if existing_file.is_file():
+        if existing_file.is_file() and existing_file.resolve() != cert_file_path.resolve():
             try:
                 existing_file.unlink(missing_ok=True)
             except Exception as e:
                 logger.warning(f"Erro ao remover certificado anterior {existing_file}: {e}")
-
-    raw_filename = Path(cert_file.filename).name
-    safe_filename = "".join(c for c in raw_filename if c.isalnum() or c in "._- ")
-    if safe_filename.strip(". ") in ("", ".", ".."):
-        safe_filename = "certificado.pfx"
-
-    cert_file_path = client_cert_dir / safe_filename
-    cert_file_path.write_bytes(cert_file.file.read())
 
     # Limpa também possíveis certificados legados na raiz de certs_dir
     for legacy in certs_dir.glob(f"{safe_cnpj}_*"):
@@ -172,12 +203,13 @@ def salvar_arquivo_certificado(cert_file: UploadFile, cnpj: str) -> Optional[str
 def extrair_metadados_certificado_pfx(
     cert_path: Optional[str], cert_password: Optional[str]
 ) -> tuple[Optional[datetime.datetime], Optional[str]]:
-    """Inspeciona o arquivo .pfx A1 e retorna `(cert_valid_until_utc, cert_subject)`."""
+    """Inspeciona o arquivo .pfx A1 (cifrado ou legado) em memória e retorna `(cert_valid_until_utc, cert_subject)`."""
     resolved = resolve_storage_path(cert_path, kind="certs")
     if not resolved or not resolved.is_file():
         return None, None
     try:
-        signer = DpsSigner(pfx_path=str(resolved), pfx_password=cert_password or "")
+        pfx_bytes = read_pfx_bytes(resolved)
+        signer = DpsSigner(pfx_data=pfx_bytes, pfx_password=cert_password or "")
         cert = getattr(signer, "certificate", None) or getattr(signer, "_certificate", None)
         if cert is None:
             return None, None
@@ -426,7 +458,7 @@ def create_client(
     current_user: User = Depends(get_current_user),
 ):
     """Criar novo cliente com certificado e dados fiscais opcionais."""
-    if not is_admin_user(current_user) and not allow_operator_create_client():
+    if not is_admin_user(current_user) and not allow_operator_create_client(engine.dialect.name):
         raise HTTPException(
             status_code=403,
             detail="Apenas administradores podem cadastrar novas empresas no sistema.",

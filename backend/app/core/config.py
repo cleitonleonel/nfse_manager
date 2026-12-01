@@ -129,15 +129,86 @@ def get_scheduler_mode() -> str:
 
 
 def allow_public_register() -> bool:
-    """Indica se o auto-cadastro público está habilitado após o primeiro admin (`NFSE_ALLOW_PUBLIC_REGISTER`)."""
-    raw = (os.getenv("NFSE_ALLOW_PUBLIC_REGISTER") or "1").strip().lower()
+    """Indica se o auto-cadastro público está habilitado após o primeiro admin (`NFSE_ALLOW_PUBLIC_REGISTER`).
+
+    Por segurança, o padrão é desabilitado (`0`): o primeiro usuário sempre pode fazer
+    bootstrap como `admin`, e cadastros públicos subsequentes exigem opt-in explícito.
+    """
+    raw = (os.getenv("NFSE_ALLOW_PUBLIC_REGISTER") or "0").strip().lower()
+    return raw in _TRUE_VALUES
+
+
+def allow_operator_create_client(db_dialect: Optional[str] = None) -> bool:
+    """Indica se usuários não-admin podem cadastrar novas empresas ficando vinculados a elas.
+
+    Se `NFSE_ALLOW_OPERATOR_CREATE_CLIENT` não estiver definido, permite em modo local/desktop
+    e bloqueia por padrão em modo servidor multiusuário (`server`).
+    """
+    raw = os.getenv("NFSE_ALLOW_OPERATOR_CREATE_CLIENT")
+    if raw is not None and raw.strip() != "":
+        return raw.strip().lower() not in _FALSE_VALUES
+    return get_deployment_mode(db_dialect) != "server"
+
+
+def get_cors_origins() -> list[str]:
+    """Retorna a lista de origens CORS permitidas (`NFSE_CORS_ORIGINS`), sem wildcard irrestrito por padrão."""
+    raw = (os.getenv("NFSE_CORS_ORIGINS") or "").strip()
+    if raw:
+        origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+        if origins:
+            return origins
+    return [
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "tauri://localhost",
+        "https://tauri.localhost",
+    ]
+
+
+def is_docs_enabled(db_dialect: Optional[str] = None) -> bool:
+    """Controla a exposição de `/docs`, `/redoc` e `/openapi.json` (`NFSE_ENABLE_DOCS`)."""
+    raw = os.getenv("NFSE_ENABLE_DOCS")
+    if raw is not None and raw.strip() != "":
+        return raw.strip().lower() in _TRUE_VALUES
+    return get_deployment_mode(db_dialect) != "server"
+
+
+def get_trusted_proxies() -> list[str]:
+    """Retorna redes/IPs confiáveis de proxies reversos autorizados a informar `X-Forwarded-For`."""
+    raw = (os.getenv("NFSE_TRUSTED_PROXIES") or "").strip()
+    if raw:
+        return [item.strip() for item in raw.split(",") if item.strip()]
+    return [
+        "127.0.0.1/32",
+        "::1/128",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+    ]
+
+
+def allow_private_smtp() -> bool:
+    """Permite conexões SMTP a IPs privados/loopback somente com opt-in explícito (`NFSE_ALLOW_PRIVATE_SMTP=1`)."""
+    raw = (os.getenv("NFSE_ALLOW_PRIVATE_SMTP") or "0").strip().lower()
+    return raw in _TRUE_VALUES
+
+
+def is_pfx_encryption_enabled() -> bool:
+    """Habilita a cifragem em repouso (envelope Fernet) dos arquivos `.pfx` no disco (`NFSE_ENCRYPT_PFX_AT_REST`)."""
+    raw = (os.getenv("NFSE_ENCRYPT_PFX_AT_REST") or "1").strip().lower()
     return raw not in _FALSE_VALUES
 
 
-def allow_operator_create_client() -> bool:
-    """Indica se usuários não-admin podem cadastrar novas empresas ficando vinculados a elas (`NFSE_ALLOW_OPERATOR_CREATE_CLIENT`)."""
-    raw = (os.getenv("NFSE_ALLOW_OPERATOR_CREATE_CLIENT") or "1").strip().lower()
-    return raw not in _FALSE_VALUES
+def get_min_password_length() -> int:
+    """Retorna o tamanho mínimo exigido para senhas de operadores (`NFSE_MIN_PASSWORD_LENGTH`, piso 8)."""
+    raw = (os.getenv("NFSE_MIN_PASSWORD_LENGTH") or "8").strip()
+    try:
+        parsed = int(raw)
+        return max(8, min(parsed, 128))
+    except ValueError:
+        return 8
 
 
 def is_self_update_disabled() -> bool:

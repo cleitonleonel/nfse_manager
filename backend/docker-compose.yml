@@ -9,11 +9,18 @@ services:
     container_name: nfse_backend
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-nfse_user}:${POSTGRES_PASSWORD:-nfse_pass}@database:5432/${POSTGRES_DB:-nfse_db}
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-nfse_user}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD forte no arquivo .env}@database:5432/${POSTGRES_DB:-nfse_db}
       PYTHONPATH: /workspace/backend
       TZ: America/Sao_Paulo
-      NFSE_ENCRYPTION_KEY: ${NFSE_ENCRYPTION_KEY:-}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+      NFSE_DEPLOYMENT_MODE: ${NFSE_DEPLOYMENT_MODE:-server}
+      NFSE_ENCRYPTION_KEY: ${NFSE_ENCRYPTION_KEY:?Defina NFSE_ENCRYPTION_KEY forte no arquivo .env}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Defina JWT_SECRET_KEY forte no arquivo .env}
+      NFSE_CORS_ORIGINS: ${NFSE_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000,tauri://localhost,https://tauri.localhost}
+      NFSE_ALLOW_PUBLIC_REGISTER: ${NFSE_ALLOW_PUBLIC_REGISTER:-0}
+      NFSE_ALLOW_OPERATOR_CREATE_CLIENT: ${NFSE_ALLOW_OPERATOR_CREATE_CLIENT:-0}
+      NFSE_DISABLE_SELF_UPDATE: ${NFSE_DISABLE_SELF_UPDATE:-1}
+      NFSE_ENABLE_DOCS: ${NFSE_ENABLE_DOCS:-0}
+      NFSE_ENCRYPT_PFX_AT_REST: ${NFSE_ENCRYPT_PFX_AT_REST:-1}
       DEFAULT_SMTP_HOST: ${DEFAULT_SMTP_HOST:-}
       DEFAULT_SMTP_PORT: ${DEFAULT_SMTP_PORT:-587}
       DEFAULT_SMTP_USER: ${DEFAULT_SMTP_USER:-}
@@ -27,7 +34,7 @@ services:
       AUTO_RETRY_FILA_INTERVAL_SECONDS: ${AUTO_RETRY_FILA_INTERVAL_SECONDS:-300}
       AUTO_RETRY_MAX_TENTATIVAS: ${AUTO_RETRY_MAX_TENTATIVAS:-10}
     ports:
-      - "${BACKEND_PORT:-8000}:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     volumes:
       - ./certificados:/workspace/backend/certificados
       - ./downloads:/workspace/backend/downloads

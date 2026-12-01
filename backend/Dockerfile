@@ -37,10 +37,15 @@ COPY pyproject.toml poetry.lock* README.md CHANGELOG.md* changelog.txt* ./
 # Instala dependências de produção
 RUN poetry install --only main --no-root
 
-# Copia o código do backend e CLI manage.py, e cria diretórios de migrações/dados
+# Copia o código do backend e CLI manage.py, cria diretórios de dados e usuário não-root
 COPY manage.py ./manage.py
 COPY backend/app ./backend/app
-RUN mkdir -p /workspace/backend/migrations/versions /workspace/backend/certificados /workspace/backend/downloads
+RUN groupadd -g 1000 appuser \
+    && useradd -u 1000 -g 1000 -m -s /bin/bash appuser \
+    && mkdir -p /workspace/backend/migrations/versions /workspace/backend/certificados /workspace/backend/downloads \
+    && chown -R appuser:appuser /workspace/backend/certificados /workspace/backend/downloads /workspace/backend/migrations
+
+USER appuser
 
 EXPOSE 8000
 

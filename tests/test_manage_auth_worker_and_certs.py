@@ -316,7 +316,7 @@ def test_auth_router_lifecycle():
 
 
 @pytest.mark.real_auth
-def test_auth_public_registration_bootstrap_and_role():
+def test_auth_public_registration_bootstrap_and_role(monkeypatch):
     db = SessionLocal()
     try:
         db.query(User).delete()
@@ -344,7 +344,8 @@ def test_auth_public_registration_bootstrap_and_role():
     assert d1["access_token"]
     assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {d1['access_token']}"}).status_code == 200
 
-    # Segundo cadastro público recebe role='operador'
+    # Segundo cadastro público exige opt-in explícito (NFSE_ALLOW_PUBLIC_REGISTER=1) e recebe role='operador'
+    monkeypatch.setenv("NFSE_ALLOW_PUBLIC_REGISTER", "1")
     r2 = client.post(
         "/api/auth/register",
         json={
@@ -356,8 +357,8 @@ def test_auth_public_registration_bootstrap_and_role():
     assert r2.status_code == 200
     assert r2.json()["user"]["role"] == "operador"
 
-    # Validações de duplicidade e senha curta
-    assert client.post("/api/auth/register", json={"username": "segundo_operador", "password": "1234"}).status_code == 400
+    # Validações de duplicidade e senha curta (< 8 caracteres)
+    assert client.post("/api/auth/register", json={"username": "segundo_operador", "password": "SenhaValida1"}).status_code == 400
     assert client.post("/api/auth/register", json={"username": "terceiro_op", "password": "12"}).status_code == 400
 
 

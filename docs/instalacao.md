@@ -25,23 +25,29 @@ cp .env.example .env
 | :--- | :--- | :--- |
 | `POSTGRES_DB` | `nfse_db` | Nome do banco PostgreSQL |
 | `POSTGRES_USER` | `nfse_user` | Usuário do PostgreSQL |
-| `POSTGRES_PASSWORD` | `nfse_pass` | Senha do PostgreSQL |
+| `POSTGRES_PASSWORD` | **Obrigatória** no Docker | Senha forte do PostgreSQL (definida no `.env`) |
 | `POSTGRES_HOST` | `localhost` (local) / `database` (Docker) | Host do banco de dados |
-| `POSTGRES_PORT` | `5434` | Porta exposta no host para o PostgreSQL |
-| `DATABASE_URL` | `postgresql+psycopg2://nfse_user:nfse_pass@localhost:5434/nfse_db` | URI de conexão SQLAlchemy |
-| `BACKEND_PORT` | `8000` | Porta HTTP do Backend FastAPI |
+| `POSTGRES_PORT` | `5434` (`127.0.0.1`) | Porta exposta em loopback no host para o PostgreSQL |
+| `DATABASE_URL` | `postgresql+psycopg2://...` | URI de conexão SQLAlchemy |
+| `BACKEND_PORT` | `8000` (`127.0.0.1`) | Porta HTTP do Backend FastAPI |
 | `FRONTEND_PORT` | `3000` | Porta HTTP do Frontend Nginx |
-| `NFSE_ENCRYPTION_KEY` | *(chave mestra padrão de dev)* | Chave simétrica para criptografia em repouso das senhas de clientes e certificados (AES/Fernet) |
-| `JWT_SECRET_KEY` | Derivada de `NFSE_ENCRYPTION_KEY` | Chave secreta para assinatura de tokens JWT (`HS256`) dos operadores |
+| `NFSE_ENCRYPTION_KEY` | **Obrigatória** em modo `server` (gerada por instalação no Desktop/local) | Chave simétrica para criptografia em repouso das senhas e arquivos `.pfx` (AES/Fernet) |
+| `JWT_SECRET_KEY` | **Obrigatória** no Docker (separada por domínio da chave do banco) | Chave secreta para assinatura de tokens JWT (`HS256`) dos operadores |
+| `NFSE_ENCRYPT_PFX_AT_REST` | `1` | Cifra os arquivos `.pfx` em repouso (envelope Fernet + `chmod 0600`) |
+| `NFSE_CORS_ORIGINS` | Origens locais + Tauri | Lista de origens CORS permitidas separadas por vírgula (sem wildcard `*`) |
+| `NFSE_ENABLE_DOCS` | `0` em `server` (`1` local/desktop) | Controla a exposição de `/docs`, `/redoc` e `/openapi.json` |
 | `NFSE_DATA_DIR` | `backend/` (ou `%PROGRAMDATA%\NFSeManager` no binário frozen Windows) | Diretório raiz compartilhado para certificados e downloads (ex.: share UNC `\\SERVIDOR\NFSeData`) |
 | `NFSE_CERTS_DIR` | `{NFSE_DATA_DIR}/certificados` | Diretório dedicado para armazenamento dos certificados `.pfx` |
 | `NFSE_DOWNLOADS_DIR` | `{NFSE_DATA_DIR}/downloads` | Diretório dedicado para XMLs, PDFs e lotes ZIP |
 | `NFSE_CATALOGS_DIR` | `{NFSE_DATA_DIR}/catalogs` | Cache compartilhado gravável dos catálogos oficiais sincronizados (`V0074`, NBS, `cClassTrib`, Anexos VII/VIII) |
-| `NFSE_DEPLOYMENT_MODE` | Auto-detectado | Modo exibido no diagnóstico (`server`, `standalone`, `client`) |
+| `NFSE_DEPLOYMENT_MODE` | Auto-detectado | Modo exibido no diagnóstico (`server`, `desktop`, `local`) |
 | `NFSE_SCHEDULER_MODE` | `auto` | Controle do worker de contingência (`auto`, `leader` ou `disabled`) |
-| `NFSE_ALLOW_PUBLIC_REGISTER` | `1` | Define se novos usuários podem se auto-cadastrar após o 1º admin (`0` fecha o cadastro público para uso corporativo) |
-| `NFSE_ALLOW_OPERATOR_CREATE_CLIENT` | `1` | Define se usuários não-admin podem cadastrar novas empresas (ficando vinculados como `manager` somente das empresas que criarem; `0` restringe a criação ao Admin) |
-| `NFSE_DISABLE_SELF_UPDATE` | `0` (`1` em sidecar frozen) | Desabilita auto-atualização via GitHub na UI (`403`) em servidores gerenciados / WTS |
+| `NFSE_ALLOW_PUBLIC_REGISTER` | `0` | Padrão fechado após o 1º admin (`1` reabre auto-cadastro público) |
+| `NFSE_ALLOW_OPERATOR_CREATE_CLIENT` | `0` em `server` (`1` local/desktop) | Define se usuários não-admin podem cadastrar novas empresas |
+| `NFSE_MIN_PASSWORD_LENGTH` | `8` | Tamanho mínimo de senha de operadores (piso 8) |
+| `NFSE_AUTH_RATE_LIMIT_MAX` | `10` (janela `300s`) | Proteção anti-força bruta (HTTP `429`) em login/registro |
+| `NFSE_ALLOW_PRIVATE_SMTP` | `0` | Bloqueia SSRF em `smtp_host` apontando para loopback/rede privada (`1` libera relay interno) |
+| `NFSE_DISABLE_SELF_UPDATE` | `1` no Docker/frozen (`0` local) | Desabilita auto-atualização via GitHub na UI (`403`) em servidores gerenciados / WTS |
 | `DEFAULT_SMTP_*` | Vazio (`PORT=587`, `TLS=1`) | Credenciais SMTP padrão do sistema (envio de NFS-e sem SMTP próprio e notificações de suporte) |
 | `SUPPORT_EMAIL_TO` | `cleiton.leonel@gmail.com` | Destinatário das mensagens enviadas pelo formulário de Suporte & Feedback |
 | `SUPPORT_TELEGRAM_BOT_TOKEN` | Vazio | Token do bot Telegram (`@BotFather`) para encaminhar mensagens de suporte |

@@ -412,14 +412,21 @@ export async function browseFolders(path = null) {
             return;
         }
 
-        list.innerHTML = res.folders.map(f => `
-            <div class="explorer-item" onclick="App.browseFolders('${f.path.replace(/\\/g, '/')}')" style="padding:4px 8px; cursor:pointer; border-radius:4px; display:flex; align-items:center; gap:8px;">
+        list.innerHTML = res.folders.map(f => {
+            const safePath = escapeAttr(String(f.path || '').replace(/\\/g, '/'));
+            const safeName = escapeAttr(String(f.name || ''));
+            return `
+            <div class="explorer-item" data-path="${safePath}" style="padding:4px 8px; cursor:pointer; border-radius:4px; display:flex; align-items:center; gap:8px;">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="${f.is_up ? 'var(--text3)' : 'var(--accent)'}" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-                <span style="font-size:12px; color:var(--text2); font-weight:${f.is_up ? '400' : '500'}">${f.name}</span>
+                <span style="font-size:12px; color:var(--text2); font-weight:${f.is_up ? '400' : '500'}">${safeName}</span>
             </div>
-        `).join('');
+        `;
+        }).join('');
 
         list.querySelectorAll('.explorer-item').forEach(item => {
+            item.addEventListener('click', () => {
+                if (item.dataset.path) browseFolders(item.dataset.path);
+            });
             item.onmouseover = () => item.style.background = 'var(--bg4)';
             item.onmouseout = () => item.style.background = 'transparent';
         });

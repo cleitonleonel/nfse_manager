@@ -102,7 +102,7 @@ class UserCreate(BaseModel):
     username: str
     email: Optional[str] = None
     full_name: Optional[str] = None
-    password: str = Field(..., min_length=4)
+    password: str = Field(..., min_length=8)
     role: Literal["admin", "operador"] = "operador"
     client_ids: Optional[List[int]] = None
     client_links: Optional[List[UserClientLinkSchema]] = None
@@ -113,7 +113,7 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     role: Optional[Literal["admin", "operador"]] = None
     is_active: Optional[int] = Field(None, ge=0, le=1)
-    password: Optional[str] = Field(None, min_length=4)
+    password: Optional[str] = Field(None, min_length=8)
     client_ids: Optional[List[int]] = None
     client_links: Optional[List[UserClientLinkSchema]] = None
 

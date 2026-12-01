@@ -14,11 +14,12 @@ PROJECT_ROOT = BACKEND_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
-from app.core.config import get_catalogs_dir  # noqa: E402
+from app.core.config import get_catalogs_dir, get_cors_origins, is_docs_enabled  # noqa: E402
+from app.database import engine  # noqa: E402
 from app.models import init_db  # noqa: E402
 from pynfse.adn import set_catalogs_dir  # noqa: E402
 from app.api.routers import (  # noqa: E402
@@ -55,19 +56,33 @@ async def lifespan(_app: FastAPI):
 
 
 # Create FastAPI app
+_docs_enabled = is_docs_enabled(engine.dialect.name)
 app = FastAPI(
     title="NFSe Download Manager API",
     description="API para gerenciamento e sincronização de NFSe",
     version=__PROJECT_VERSION,
     lifespan=lifespan,
+    docs_url="/docs" if _docs_enabled else None,
+    redoc_url="/redoc" if _docs_enabled else None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=get_cors_origins(),
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
 )
+
+
+@app.middleware("http")
+async def _security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+    return response
 
 # Logging
 logging.basicConfig(level=logging.INFO)

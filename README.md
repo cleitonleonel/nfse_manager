@@ -279,21 +279,23 @@ cp .env.example .env
 | :--- | :--- | :--- |
 | `POSTGRES_DB` | `nfse_db` | Nome do banco de dados PostgreSQL |
 | `POSTGRES_USER` | `nfse_user` | Usuário do banco PostgreSQL |
-| `POSTGRES_PASSWORD` | `nfse_pass` | Senha do banco PostgreSQL |
+| `POSTGRES_PASSWORD` | **Obrigatória** no Docker | Senha forte do banco PostgreSQL |
 | `POSTGRES_HOST` | `localhost` (local) / `database` (Docker) | Host do servidor PostgreSQL |
-| `POSTGRES_PORT` | `5434` | Porta exposta pelo container PostgreSQL no host |
-| `DATABASE_URL` | `postgresql+psycopg2://nfse_user:nfse_pass@localhost:5434/nfse_db` | URI de conexão SQLAlchemy (se apontar para `@database` fora do Docker, converte automaticamente para `@localhost`) |
+| `POSTGRES_PORT` | `5434` (`127.0.0.1`) | Porta exposta em loopback pelo container PostgreSQL |
+| `DATABASE_URL` | `postgresql+psycopg2://...` | URI de conexão SQLAlchemy (se apontar para `@database` fora do Docker, converte automaticamente para `@localhost`) |
 | `DB_FALLBACK_SQLITE` | `1` (`true`) | Faz fallback automático para SQLite local (`backend/nfse.db`) quando executado fora do Docker e sem PostgreSQL ativo |
-| `BACKEND_PORT` | `8000` | Porta HTTP exposta pelo container do Backend |
+| `BACKEND_PORT` | `8000` (`127.0.0.1`) | Porta HTTP exposta em loopback pelo container do Backend |
 | `FRONTEND_PORT` | `3000` | Porta HTTP exposta pelo container Nginx do Frontend |
-| `NFSE_ENCRYPTION_KEY` | Derivada automaticamente se omitida | Chave mestra (Fernet/AES) para criptografia em repouso de senhas |
-| `JWT_SECRET_KEY` | Derivada de `NFSE_ENCRYPTION_KEY` se omitida | Chave secreta para assinatura de tokens JWT (`HS256`) dos operadores |
+| `NFSE_ENCRYPTION_KEY` | **Obrigatória** em modo `server` (gerada por instalação no Desktop/local) | Chave mestra (Fernet/AES) para criptografia em repouso de senhas e certificados `.pfx` |
+| `JWT_SECRET_KEY` | **Obrigatória** no Docker (separada da chave do banco) | Chave secreta para assinatura de tokens JWT (`HS256`) com revogação (`token_version`) |
+| `NFSE_ENCRYPT_PFX_AT_REST` | `1` | Cifra arquivos `.pfx` no disco com envelope Fernet + `chmod 0600` e decifra apenas em memória/tmpfs |
+| `NFSE_CORS_ORIGINS` | Origens locais + Tauri | Origens CORS permitidas (sem wildcard `*`) |
 | `DEFAULT_SMTP_HOST` / `PORT` / `USER` / `PASSWORD` / `FROM` / `TLS` | Vazio (`587`, `TLS=1`) | Servidor SMTP padrão no `.env` (fallback quando o Prestador não tem SMTP próprio e envios de suporte) |
 | `NFSE_DATA_DIR` / `NFSE_CERTS_DIR` / `NFSE_DOWNLOADS_DIR` / `NFSE_CATALOGS_DIR` | `backend/` | Diretórios compartilhados para `.pfx`, XMLs/PDFs e cache atualizado dos catálogos oficiais (compatível com rede/UNC no Windows Server) |
-| `NFSE_ALLOW_PUBLIC_REGISTER` | `1` | Define se novos usuários podem se auto-cadastrar na tela de login após existir um administrador |
-| `NFSE_ALLOW_OPERATOR_CREATE_CLIENT` | `1` | Define se operadores não-admin podem cadastrar novas empresas (ficando vinculados como `manager` da própria empresa; `0` restringe ao Admin) |
+| `NFSE_ALLOW_PUBLIC_REGISTER` | `0` | Padrão seguro fechado após o 1º admin (`1` reabre auto-cadastro público) |
+| `NFSE_ALLOW_OPERATOR_CREATE_CLIENT` | `0` em `server` (`1` local/desktop) | Define se operadores não-admin podem cadastrar novas empresas |
 | `NFSE_SCHEDULER_MODE` | `auto` | Modo do worker de contingência (`auto`, `leader` ou `disabled`) |
-| `NFSE_DISABLE_SELF_UPDATE` | `0` (`1` em sidecar) | Bloqueia auto-atualização via GitHub pela interface em ambientes gerenciados / WTS |
+| `NFSE_DISABLE_SELF_UPDATE` | `1` no Docker/sidecar (`0` local) | Bloqueia auto-atualização via GitHub pela interface em ambientes gerenciados / WTS |
 | `SUPPORT_EMAIL_TO` / `SUPPORT_TELEGRAM_BOT_TOKEN` / `SUPPORT_TELEGRAM_CHAT_ID` | `cleiton.leonel@gmail.com` / vazio / `@cleitonLC` | Encaminhamento de mensagens de Suporte & Feedback via E-mail e Telegram |
 | `AUTO_RETRY_FILA_ENABLED` | `1` (`true`) | Ativa o worker em background para reenvio automático da fila de contingência |
 | `AUTO_RETRY_FILA_INTERVAL_SECONDS` | `300` (5 min) | Intervalo em segundos entre os ciclos do worker de contingência |

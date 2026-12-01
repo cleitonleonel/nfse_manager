@@ -192,12 +192,12 @@ def test_patch_user_management_and_last_admin_protections():
     assert res_demote.json()["role"] == "operador"
     assert res_demote.json()["is_active"] == 0
 
-    # Usuário desativado recebe 403 no login e 401 com token emitido anteriormente
+    # Usuário desativado recebe 401 uniforme no login (anti-enumeração) e 401 com token emitido anteriormente
     res_login_disabled = client.post(
         "/api/auth/login",
         json={"username": "op_editavel", "password": "ResetPass456"},
     )
-    assert res_login_disabled.status_code == 403
+    assert res_login_disabled.status_code == 401
     assert client.get("/api/auth/me", headers=adm2_headers).status_code == 401
 
     # Reativar usuário restaura login
@@ -542,6 +542,7 @@ def test_client_save_path_restricted_to_admin_and_downloads_root(monkeypatch, tm
     dl_root = tmp_path / "dl_root"
     dl_root.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("NFSE_DOWNLOADS_DIR", str(dl_root))
+    monkeypatch.setenv("NFSE_ALLOW_OPERATOR_CREATE_CLIENT", "1")
 
     # 1. Operador tentando definir save_path na criação -> 403
     r_op_create = client.post(

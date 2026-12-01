@@ -287,7 +287,10 @@ def test_f03_client_duplicate_cnpj_preserves_cert_and_rejects_save_path_root(mon
     assert r1.status_code == 200, r1.text
     cid = r1.json()["id"]
     cert_disk_path = certs_dir / "12345678000190" / "original.pfx"
-    assert cert_disk_path.read_bytes() == b"ORIGINAL-PFX-BYTES"
+    from app.core.security import is_encrypted_pfx_bytes, read_pfx_bytes
+
+    assert is_encrypted_pfx_bytes(cert_disk_path.read_bytes())
+    assert read_pfx_bytes(cert_disk_path) == b"ORIGINAL-PFX-BYTES"
 
     # 2. Tentativa duplicada sem máscara e com máscara deve retornar 409 e NÃO apagar/sobrescrever .pfx
     for dup_cnpj in ("12345678000190", "12.345.678/0001-90"):
@@ -299,7 +302,7 @@ def test_f03_client_duplicate_cnpj_preserves_cert_and_rejects_save_path_root(mon
         )
         assert r_dup.status_code == 409
         assert cert_disk_path.exists()
-        assert cert_disk_path.read_bytes() == b"ORIGINAL-PFX-BYTES"
+        assert read_pfx_bytes(cert_disk_path) == b"ORIGINAL-PFX-BYTES"
         assert not (certs_dir / "12345678000190" / "atacante.pfx").exists()
 
     # 3. save_path="." / "./" / str(dl_dir) / "downloads" rejeitado com 400 (mesmo com allow_custom=1)
@@ -434,6 +437,13 @@ def test_f03_system_list_folders_defaults_to_downloads_dir(monkeypatch, tmp_path
     assert data["current"] == str(dl_root.resolve())
     assert any(f["name"] == "sub_empresa" for f in data["folders"])
 
+    # Sem NFSE_ALLOW_CUSTOM_CLIENT_SAVE_PATH=1, caminho fora de dl_root é bloqueado (403)
+    monkeypatch.delenv("NFSE_ALLOW_CUSTOM_CLIENT_SAVE_PATH", raising=False)
+    r_outside = client.get("/api/system/list-folders", headers=adm_headers, params={"path": str(tmp_path)})
+    assert r_outside.status_code == 403
+
+    # Com opt-in explícito NFSE_ALLOW_CUSTOM_CLIENT_SAVE_PATH=1, permite navegar fora de dl_root
+    monkeypatch.setenv("NFSE_ALLOW_CUSTOM_CLIENT_SAVE_PATH", "1")
     r_explicit = client.get("/api/system/list-folders", headers=adm_headers, params={"path": str(tmp_path)})
     assert r_explicit.status_code == 200
     assert r_explicit.json()["current"] == str(tmp_path.resolve())

@@ -933,21 +933,25 @@ export async function loadFilaContingencia() {
             return;
         }
 
-        tbody.innerHTML = items.map(i => `
+        tbody.innerHTML = items.map(i => {
+            const safeStatusClass = String(i.status || '').replace(/[^a-zA-Z0-9_-]/g, '');
+            const safeId = Number(i.id) || 0;
+            return `
             <tr>
-              <td style="font-family:var(--mono); font-size:12px;">#${i.numero} (${i.id_dps || i.chave})</td>
-              <td>${i.tomador_nome || i.tomador_documento || '-'}</td>
+              <td style="font-family:var(--mono); font-size:12px;">#${escapeHtml(i.numero)} (${escapeHtml(i.id_dps || i.chave)})</td>
+              <td>${escapeHtml(i.tomador_nome || i.tomador_documento || '-')}</td>
               <td style="font-weight:600;">${fmtBRL(i.valor)}</td>
-              <td><span class="status-badge status-${i.status}">${i.status}</span></td>
-              <td style="font-size:11.5px; color:var(--text3);">${i.tentativas_envio || 0} tent. — ${i.ultimo_erro_envio || 'Pronta para envio'}</td>
+              <td><span class="status-badge status-${safeStatusClass}">${escapeHtml(i.status)}</span></td>
+              <td style="font-size:11.5px; color:var(--text3);">${Number(i.tentativas_envio || 0)} tent. — ${escapeHtml(i.ultimo_erro_envio || 'Pronta para envio')}</td>
               <td>
                 <div class="table-actions-inline">
-                  <button class="btn btn-primary btn-sm" onclick="App.reenviarFilaContingencia([${i.id}])" style="font-size:11px; padding:6px 12px;">Transmitir Agora</button>
-                  <button class="btn btn-secondary btn-sm btn-action-danger" onclick="App.cancelarItemFila(${i.id})" style="font-size:11px; padding:6px 10px;" title="Cancelar e remover da fila">Cancelar</button>
+                  <button class="btn btn-primary btn-sm" onclick="App.reenviarFilaContingencia([${safeId}])" style="font-size:11px; padding:6px 12px;">Transmitir Agora</button>
+                  <button class="btn btn-secondary btn-sm btn-action-danger" onclick="App.cancelarItemFila(${safeId})" style="font-size:11px; padding:6px 10px;" title="Cancelar e remover da fila">Cancelar</button>
                 </div>
               </td>
             </tr>
-        `).join('');
+        `;
+        }).join('');
     } catch (e) {
         console.warn('Erro ao carregar fila de contingência:', e);
     }

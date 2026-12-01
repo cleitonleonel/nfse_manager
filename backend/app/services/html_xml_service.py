@@ -5,7 +5,6 @@ e geração de DANFSe em PDF via `pynfse`.
 
 import logging
 import tempfile
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
@@ -18,6 +17,7 @@ from pynfse.html_to_xml import (
 from pynfse.xml_parser import extrair_dados_nfse
 
 from app.core.config import get_downloads_dir, resolve_storage_path
+from app.core.security import parse_xml_safe
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +36,9 @@ def converter_arquivo_html_para_xml(
 
 
 def extrair_chave_do_xml(xml_content: str) -> Optional[str]:
-    """Extrai a chave de 50 dígitos a partir de uma string XML da NFS-e."""
+    """Extrai a chave de 50 dígitos a partir de uma string XML da NFS-e (com parser seguro anti-XXE)."""
     try:
-        root = ET.fromstring(xml_content.lstrip())
+        root = parse_xml_safe(xml_content)
         ns = {"n": NS_NFSE}
         inf = root.find("n:infNFSe", ns)
         if inf is None:

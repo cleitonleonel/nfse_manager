@@ -125,29 +125,56 @@ def _latest_release_data() -> dict:
     return response.json()
 
 
+MAX_STAGING_UNCOMPRESSED_BYTES = 500 * 1024 * 1024  # 500 MB
+
+
 def _stage_from_zip(zip_path: Path, staging_dir: Path, task_id: str) -> None:
+    staging_resolved = staging_dir.resolve()
+    total_written = 0
     with zipfile.ZipFile(zip_path, "r") as zipf:
         members = [m for m in zipf.infolist() if m.filename and not m.filename.endswith("/")]
         total = max(1, len(members))
 
         top_prefix = None
         for member in members:
-            parts = Path(member.filename).parts
-            if parts:
+            parts = Path(member.filename.replace("\\", "/")).parts
+            if parts and parts[0] not in ("/", "..", "."):
                 top_prefix = parts[0]
                 break
 
         for idx, member in enumerate(members):
-            rel = Path(member.filename)
+            # Rejeita symlinks UNIX (mode 0o120000) em pacotes de atualização
+            unix_mode = (member.external_attr >> 16) & 0o170000
+            if unix_mode == 0o120000:
+                raise RuntimeError(f"Pacote de atualização rejeitado: symlink não permitido ({member.filename}).")
+
+            norm_name = member.filename.replace("\\", "/")
+            if norm_name.startswith("/") or "\x00" in norm_name:
+                raise RuntimeError(f"Pacote de atualização rejeitado: caminho inválido ({member.filename}).")
+
+            rel = Path(norm_name)
+            if ".." in rel.parts:
+                raise RuntimeError(f"Pacote de atualização rejeitado: tentativa de Zip Slip ({member.filename}).")
+
             if top_prefix and rel.parts and rel.parts[0] == top_prefix:
                 rel = Path(*rel.parts[1:])
             if not rel.parts:
                 continue
 
-            target = staging_dir / rel
+            target = (staging_resolved / rel).resolve()
+            if not target.is_relative_to(staging_resolved):
+                raise RuntimeError(f"Pacote de atualização rejeitado: destino fora da área de staging ({member.filename}).")
+
             target.parent.mkdir(parents=True, exist_ok=True)
             with zipf.open(member, "r") as src, target.open("wb") as dst:
-                shutil.copyfileobj(src, dst)
+                while True:
+                    chunk = src.read(64 * 1024)
+                    if not chunk:
+                        break
+                    total_written += len(chunk)
+                    if total_written > MAX_STAGING_UNCOMPRESSED_BYTES:
+                        raise RuntimeError("Pacote de atualização excede o limite máximo de extração (proteção Zip Bomb).")
+                    dst.write(chunk)
 
             TaskStore.update_task(
                 task_id,
@@ -807,16 +834,35 @@ async def restore_system_backup(
 
 @router.get("/system/list-folders")
 def list_folders(path: str | None = None, _admin: User = Depends(require_admin_user)):
-    """Listar diretórios para navegação de pastas."""
+    """Listar diretórios para navegação de pastas (confinado a `downloads_dir` salvo opt-in explícito)."""
     try:
-        downloads_root = get_downloads_dir()
+        downloads_root = get_downloads_dir().resolve()
         downloads_root.mkdir(parents=True, exist_ok=True)
-        target_path = Path(path) if path else downloads_root
-        if not target_path.exists() or not target_path.is_dir():
+        allow_outside = (os.getenv("NFSE_ALLOW_CUSTOM_CLIENT_SAVE_PATH") or "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+
+        if path:
+            if "\x00" in path:
+                raise HTTPException(status_code=400, detail="Caminho de diretório inválido.")
+            candidate = Path(path).resolve()
+            if not allow_outside and not candidate.is_relative_to(downloads_root):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Navegação restrita ao diretório de downloads configurado no servidor.",
+                )
+            target_path = candidate if (candidate.exists() and candidate.is_dir()) else downloads_root
+        else:
             target_path = downloads_root
 
         items = []
-        if target_path.parent != target_path:
+        can_go_up = target_path.parent != target_path and (
+            allow_outside or target_path.parent.is_relative_to(downloads_root)
+        )
+        if can_go_up:
             items.append(
                 {
                     "name": ".. (Subir Nível)",
@@ -831,7 +877,7 @@ def list_folders(path: str | None = None, _admin: User = Depends(require_admin_u
                     items.append(
                         {
                             "name": item.name,
-                            "path": str(item.absolute()),
+                            "path": str(item.resolve()),
                             "is_up": False,
                         }
                     )
@@ -839,9 +885,11 @@ def list_folders(path: str | None = None, _admin: User = Depends(require_admin_u
                 continue
 
         return {
-            "current": str(target_path.absolute()),
+            "current": str(target_path.resolve()),
             "folders": sorted(items, key=lambda x: (not x.get("is_up", False), x["name"].lower())),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Erro ao listar pastas: %s", e, exc_info=True)
         return {"error": str(e), "folders": []}

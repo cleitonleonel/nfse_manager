@@ -256,8 +256,8 @@ window.App = {
         if (username.length < 3 || /\s/.test(username)) {
             return this.setAuthNotice('error', 'O usuário deve ter pelo menos 3 caracteres e não conter espaços.');
         }
-        if (password.length < 4) {
-            return this.setAuthNotice('error', 'A senha deve ter pelo menos 4 caracteres.');
+        if (password.length < 8) {
+            return this.setAuthNotice('error', 'A senha deve ter pelo menos 8 caracteres.');
         }
         if (password !== confirmPwd) {
             return this.setAuthNotice('error', 'As senhas informadas não conferem.');
@@ -391,8 +391,8 @@ window.App = {
         if (!currentPassword) {
             return this.setModalFeedback('prof-pwd-feedback', 'error', 'Informe sua senha atual.');
         }
-        if (newPassword.length < 4) {
-            return this.setModalFeedback('prof-pwd-feedback', 'error', 'A nova senha deve ter pelo menos 4 caracteres.');
+        if (newPassword.length < 8) {
+            return this.setModalFeedback('prof-pwd-feedback', 'error', 'A nova senha deve ter pelo menos 8 caracteres.');
         }
         if (newPassword !== confirmPassword) {
             return this.setModalFeedback('prof-pwd-feedback', 'error', 'A confirmação da nova senha não confere.');
@@ -404,16 +404,19 @@ window.App = {
         this.setModalFeedback('prof-pwd-feedback', null, '');
 
         try {
-            await this.api('/auth/change-password', 'POST', {
+            const res = await this.api('/auth/change-password', 'POST', {
                 current_password: currentPassword,
                 new_password: newPassword,
             });
+            if (res && res.access_token) {
+                localStorage.setItem('nfse_token', res.access_token);
+            }
             ['prof-current-pwd', 'prof-new-pwd', 'prof-confirm-pwd'].forEach(id => {
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
             closeModal('modal-account-profile');
-            completeTaskToast('Senha Alterada', 'Sua senha de acesso foi atualizada com sucesso.', 3500);
+            completeTaskToast('Senha Alterada', 'Sua senha de acesso foi atualizada e sessões anteriores foram encerradas.', 3500);
         } catch (e) {
             this.setModalFeedback('prof-pwd-feedback', 'error', e?.message || 'Não foi possível alterar a senha.');
         } finally {

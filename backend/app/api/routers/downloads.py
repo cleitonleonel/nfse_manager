@@ -91,6 +91,31 @@ def _is_within_root(target: Path, root: Path) -> bool:
         return False
 
 
+def _is_forbidden_sensitive_path(target: Path) -> bool:
+    """Bloqueia explicitamente acesso via endpoints de download a certificados, arquivos `.env` e chaves locais."""
+    try:
+        resolved = target.resolve()
+    except OSError:
+        resolved = target
+    name_low = resolved.name.lower()
+    if (
+        name_low == ".env"
+        or name_low.startswith(".env.")
+        or name_low == ".secret_keys.json"
+        or resolved.suffix.lower() in {".pfx", ".p12", ".pem", ".key"}
+    ):
+        return True
+    certs_root = get_certs_dir()
+    if _is_within_root(resolved, certs_root):
+        return True
+    return False
+
+
+def _safe_content_disposition_filename(filename: str) -> str:
+    cleaned = "".join(c for c in (filename or "arquivo") if c not in '\r\n"\\')
+    return cleaned.strip() or "arquivo"
+
+
 def _is_path_allowed_for_download(
     db,
     requested_path: str,
@@ -104,6 +129,11 @@ def _is_path_allowed_for_download(
         return False
 
     if resolved_path and "\x00" in resolved_path:
+        return False
+
+    if _is_forbidden_sensitive_path(Path(raw)):
+        return False
+    if resolved_path and _is_forbidden_sensitive_path(Path(resolved_path)):
         return False
 
     allowed_ids = get_allowed_client_ids(db, user) if user is not None else None
@@ -155,6 +185,8 @@ def _is_path_allowed_for_download(
             check_targets.append(BACKEND_DIR / raw_p)
 
     for target in check_targets:
+        if _is_forbidden_sensitive_path(target):
+            return False
         if any(_is_within_root(target, root) for root in allowed_roots):
             return True
 
@@ -393,6 +425,7 @@ def ensure_invoice_files(db, invoice: Invoice, client_db: Optional[Client] = Non
     # Tenta baixar XML/PDF sob demanda do Portal quando a nota foi apenas sincronizada
     if client_obj and (invoice.download_url_xml or invoice.download_url_pdf or invoice.chave):
         old_pdf_path = invoice.pdf_path
+        nfse = None
         try:
             if not resolved_xml:
                 invoice.xml_path = None
@@ -415,6 +448,9 @@ def ensure_invoice_files(db, invoice: Invoice, client_db: Optional[Client] = Non
             db.commit()
         except Exception as exc:
             logger.warning("Aviso ao recuperar arquivos sob demanda da nota %s: %s", invoice.id, exc)
+        finally:
+            if nfse is not None and hasattr(nfse, "close"):
+                nfse.close()
 
 
 def _download_invoice_file(db, invoice: Invoice, requested_path: str) -> Optional[str]:
@@ -442,38 +478,42 @@ def _download_invoice_file(db, invoice: Invoice, requested_path: str) -> Optiona
                 return xml_local
 
     nfse = get_nfse_client(client_db)
-    if kind == "pdf" and old_xml_path and _resolve_existing_path(old_xml_path):
+    try:
+        if kind == "pdf" and old_xml_path and _resolve_existing_path(old_xml_path):
+            if _usa_usuario_senha_sem_certificado(nfse, client_db):
+                pdf_local = _gerar_pdf_local(invoice)
+                if pdf_local:
+                    invoice.pdf_path = pdf_local
+                    db.add(invoice)
+                    db.commit()
+                    return pdf_local
+
+        nfse.autenticar()
+        nfse.define_tipo_consulta(invoice.tipo or "outros")
+
+        _clear_stale_reference(db, invoice, kind)
+
         if _usa_usuario_senha_sem_certificado(nfse, client_db):
-            pdf_local = _gerar_pdf_local(invoice)
-            if pdf_local:
-                invoice.pdf_path = pdf_local
-                db.add(invoice)
-                db.commit()
-                return pdf_local
+            if old_pdf_path and old_pdf_path.lower().endswith(".html") and not invoice.pdf_path:
+                invoice.pdf_path = old_pdf_path
+            if old_xml_path and not invoice.xml_path:
+                invoice.xml_path = old_xml_path
+            _obter_xml_e_pdf_via_html_impressao(nfse, invoice)
+        else:
+            _sincronizar_arquivos_nota_certificado(
+                nfse,
+                invoice,
+                baixar_xml=(kind == "xml"),
+                baixar_pdf=(kind == "pdf"),
+                old_pdf_path=old_pdf_path,
+            )
 
-    nfse.autenticar()
-    nfse.define_tipo_consulta(invoice.tipo or "outros")
-
-    _clear_stale_reference(db, invoice, kind)
-
-    if _usa_usuario_senha_sem_certificado(nfse, client_db):
-        if old_pdf_path and old_pdf_path.lower().endswith(".html") and not invoice.pdf_path:
-            invoice.pdf_path = old_pdf_path
-        if old_xml_path and not invoice.xml_path:
-            invoice.xml_path = old_xml_path
-        _obter_xml_e_pdf_via_html_impressao(nfse, invoice)
-    else:
-        _sincronizar_arquivos_nota_certificado(
-            nfse,
-            invoice,
-            baixar_xml=(kind == "xml"),
-            baixar_pdf=(kind == "pdf"),
-            old_pdf_path=old_pdf_path,
-        )
-
-    db.add(invoice)
-    db.commit()
-    return invoice.xml_path if kind == "xml" else invoice.pdf_path
+        db.add(invoice)
+        db.commit()
+        return invoice.xml_path if kind == "xml" else invoice.pdf_path
+    finally:
+        if hasattr(nfse, "close"):
+            nfse.close()
 
 
 def _ensure_file_available(db, path: str) -> Optional[str]:
@@ -523,6 +563,7 @@ def background_download(
 ):
     """Executa downloads em background."""
     db = SessionLocal()
+    clients_cache = {}
     try:
         TaskStore.set_task(
             task_id,
@@ -531,7 +572,6 @@ def background_download(
             created_by=created_by,
         )
 
-        clients_cache = {}
         invoices = db.query(Invoice).filter(Invoice.id.in_(invoice_ids)).all()
         total = len(invoices)
 
@@ -684,6 +724,12 @@ def background_download(
             created_by=created_by,
         )
     finally:
+        for cached_nfse in clients_cache.values():
+            if hasattr(cached_nfse, "close"):
+                try:
+                    cached_nfse.close()
+                except Exception:
+                    pass
         db.close()
 
 
@@ -736,15 +782,15 @@ def download_file(path: str, current_user: User = Depends(get_current_user)):
     if not resolved_path:
         raise HTTPException(status_code=404, detail="Arquivo não encontrado no servidor e não pôde ser recuperado.")
 
-    filename = os.path.basename(resolved_path)
+    filename = _safe_content_disposition_filename(os.path.basename(resolved_path))
     return FileResponse(
-        resolved_path, filename=filename, headers={"Content-Disposition": f"attachment; filename={filename}"}
+        resolved_path, filename=filename, headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
 
 
 @router.post("/batch")
 def create_batch_zip(payload: dict, current_user: User = Depends(get_current_user)):
-    """Criar arquivo ZIP temporário com arquivos selecionados."""
+    """Criar arquivo ZIP temporário com arquivos selecionados (confinado aos diretórios permitidos para todos os perfis)."""
     paths = payload.get("arquivos", [])
     if not paths:
         raise HTTPException(status_code=400, detail="Nenhum arquivo selecionado.")
@@ -755,13 +801,11 @@ def create_batch_zip(payload: dict, current_user: User = Depends(get_current_use
         for path in paths:
             if not path:
                 continue
-            if not is_admin_user(current_user) and not _is_path_allowed_for_download(db, path, user=current_user):
+            if not _is_path_allowed_for_download(db, path, user=current_user):
                 raise HTTPException(status_code=403, detail="Acesso negado a um ou mais arquivos solicitados.")
             resolved = _ensure_file_available(db, path)
             if resolved:
-                if not is_admin_user(current_user) and not _is_path_allowed_for_download(
-                    db, path, resolved, user=current_user
-                ):
+                if not _is_path_allowed_for_download(db, path, resolved, user=current_user):
                     raise HTTPException(status_code=403, detail="Acesso negado a um ou mais arquivos resolvidos.")
                 resolved_paths.append(resolved)
     finally:
@@ -795,19 +839,18 @@ def _validate_safe_output_path(raw_output: Optional[str], db, current_user: User
     target = Path(raw_output)
     if not target.is_absolute():
         target = get_downloads_dir() / target
-    if is_admin_user(current_user):
-        return str(target)
-    allowed_roots: List[Path] = [get_downloads_dir() / "converted"]
-    allowed_ids = get_allowed_client_ids(db, current_user) or []
-    if allowed_ids:
-        for (sp_raw,) in (
-            db.query(Client.save_path)
-            .filter(Client.id.in_(allowed_ids), Client.save_path.is_not(None), Client.save_path != "")
-            .all()
-        ):
-            sp_res = resolve_storage_path(sp_raw, kind="downloads")
-            if sp_res:
-                allowed_roots.append(sp_res)
+    if _is_forbidden_sensitive_path(target):
+        raise HTTPException(status_code=403, detail="Caminho de saída proibido por política de segurança.")
+
+    allowed_roots: List[Path] = [get_downloads_dir()] if is_admin_user(current_user) else [get_downloads_dir() / "converted"]
+    allowed_ids = get_allowed_client_ids(db, current_user)
+    sp_q = db.query(Client.save_path).filter(Client.save_path.is_not(None), Client.save_path != "")
+    if allowed_ids is not None:
+        sp_q = sp_q.filter(Client.id.in_(allowed_ids)) if allowed_ids else sp_q.filter(False)
+    for (sp_raw,) in sp_q.all():
+        sp_res = resolve_storage_path(sp_raw, kind="downloads")
+        if sp_res:
+            allowed_roots.append(sp_res)
     if not any(_is_within_root(target, root) for root in allowed_roots):
         raise HTTPException(status_code=403, detail="Caminho de saída fora dos diretórios permitidos.")
     return str(target)
@@ -839,7 +882,7 @@ def convert_html_to_xml_endpoint(
         if resolved_html and not invoice:
             invoice = _find_invoice_by_path(db, html_path or resolved_html)
             assert_invoice_access(db, current_user, invoice)
-        if html_path and not is_admin_user(current_user) and not invoice:
+        if html_path and not invoice:
             if not _is_path_allowed_for_download(db, html_path, resolved_html, user=current_user):
                 raise HTTPException(status_code=403, detail="Acesso negado ao arquivo HTML solicitado.")
 
@@ -927,7 +970,7 @@ def convert_xml_to_pdf_endpoint(
         if resolved_xml and not invoice:
             invoice = _find_invoice_by_path(db, xml_path or resolved_xml)
             assert_invoice_access(db, current_user, invoice)
-        if xml_path and not is_admin_user(current_user) and not invoice:
+        if xml_path and not invoice:
             if not _is_path_allowed_for_download(db, xml_path, resolved_xml, user=current_user):
                 raise HTTPException(status_code=403, detail="Acesso negado ao arquivo XML solicitado.")
 
@@ -982,12 +1025,12 @@ def convert_xml_to_pdf_endpoint(
             db.commit()
 
         if download and pdf_path and os.path.exists(pdf_path):
-            filename = os.path.basename(pdf_path)
+            filename = _safe_content_disposition_filename(os.path.basename(pdf_path))
             return FileResponse(
                 pdf_path,
                 media_type="application/pdf",
                 filename=filename,
-                headers={"Content-Disposition": f"attachment; filename={filename}"},
+                headers={"Content-Disposition": f'attachment; filename="{filename}"'},
             )
 
         return {

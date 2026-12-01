@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import ipaddress
 import json
 import logging
 import re
@@ -12,6 +13,7 @@ from typing import Any, Dict, Optional
 from fastapi import Request
 from sqlalchemy.orm import Session
 
+from app.core.config import get_trusted_proxies
 from app.models import AuditLog, Client, User
 
 logger = logging.getLogger(__name__)
@@ -45,23 +47,56 @@ _VALID_STATUSES = {"success", "error", "denied"}
 _MAX_DETAILS_JSON_CHARS = 16384
 
 
+def _is_trusted_proxy_host(peer_host: Optional[str]) -> bool:
+    """Verifica se o IP do peer HTTP pertence a um proxy reverso confiável (`NFSE_TRUSTED_PROXIES`)."""
+    raw = (peer_host or "").strip()
+    if not raw:
+        return False
+    if raw in {"testclient", "localhost"}:
+        return True
+    try:
+        peer_ip = ipaddress.ip_address(raw.split("%", 1)[0])
+    except ValueError:
+        return False
+    for entry in get_trusted_proxies():
+        try:
+            if "/" in entry:
+                if peer_ip in ipaddress.ip_network(entry, strict=False):
+                    return True
+            else:
+                if peer_ip == ipaddress.ip_address(entry):
+                    return True
+        except ValueError:
+            continue
+    return False
+
+
 def get_client_ip(request: Optional[Request]) -> Optional[str]:
-    """Extrai o IP do cliente HTTP considerando proxies reversos (`X-Forwarded-For`, `X-Real-IP`)."""
+    """Extrai o IP real do cliente HTTP confiando em headers de proxy apenas quando oriundo de proxy confiável.
+
+    Para evitar spoofing de `X-Forwarded-For` à esquerda (que burlaria rate-limiting atrás do Nginx),
+    percorre `X-Forwarded-For` da direita para a esquerda descartando proxies confiáveis e prioriza
+    o último salto não-confiável (ou `X-Real-IP` quando presente).
+    """
     if request is None:
         return None
     try:
-        forwarded_for = request.headers.get("x-forwarded-for")
-        if forwarded_for:
-            first_ip = forwarded_for.split(",")[0].strip()
-            if first_ip:
-                return first_ip[:64]
-        real_ip = request.headers.get("x-real-ip")
-        if real_ip and real_ip.strip():
-            return real_ip.strip()[:64]
         client = getattr(request, "client", None)
-        host = getattr(client, "host", None)
-        if host:
-            return str(host).strip()[:64]
+        peer_host = str(getattr(client, "host", "") or "").strip() or None
+        if _is_trusted_proxy_host(peer_host):
+            forwarded_for = request.headers.get("x-forwarded-for")
+            if forwarded_for:
+                hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
+                for hop in reversed(hops):
+                    if not _is_trusted_proxy_host(hop):
+                        return hop[:64]
+                if hops:
+                    return hops[-1][:64]
+            real_ip = request.headers.get("x-real-ip")
+            if real_ip and real_ip.strip():
+                return real_ip.strip()[:64]
+        if peer_host:
+            return peer_host[:64]
     except Exception:
         return None
     return None

@@ -42,6 +42,7 @@ class User(Base):
     password_hash = Column(String, nullable=False)
     role = Column(String, nullable=False, default="admin")  # admin | operador
     is_active = Column(Integer, nullable=False, default=1)
+    token_version = Column(Integer, nullable=False, default=1, server_default="1")
     created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.UTC))
     last_login_at = Column(DateTime, nullable=True)
 
@@ -575,6 +576,7 @@ def init_db():
 
     user_migrations = [
         ("last_login_at", "TIMESTAMP"),
+        ("token_version", "INTEGER DEFAULT 1"),
     ]
 
     client_migrations = [
@@ -715,3 +717,24 @@ def init_db():
         except Exception as e:
             conn.rollback()
             logger.warning(f"Aviso durante verificação/migração de credenciais criptografadas: {e}")
+
+        # Migração transparente de certificados .pfx legados no disco para formato envelopado (0600)
+        try:
+            from app.core.config import is_pfx_encryption_enabled, resolve_storage_path
+            from app.core.security import is_encrypted_pfx_bytes, write_encrypted_pfx
+
+            if is_pfx_encryption_enabled():
+                cert_rows = conn.execute(
+                    text("SELECT cert_path FROM clients WHERE cert_path IS NOT NULL AND cert_path != ''")
+                ).fetchall()
+                for (raw_cp,) in cert_rows:
+                    resolved = resolve_storage_path(raw_cp, kind="certs")
+                    if resolved and resolved.is_file():
+                        try:
+                            raw_bytes = resolved.read_bytes()
+                            if raw_bytes and not is_encrypted_pfx_bytes(raw_bytes):
+                                write_encrypted_pfx(resolved, raw_bytes)
+                        except Exception as cert_exc:
+                            logger.warning("Aviso ao cifrar certificado legado '%s': %s", resolved, cert_exc)
+        except Exception as exc:
+            logger.warning("Aviso durante verificação de cifragem de certificados .pfx: %s", exc)

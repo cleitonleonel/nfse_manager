@@ -49,7 +49,10 @@ def test_certificado_salvo_em_subpasta_por_cnpj():
     assert cert_path is not None and cert_path.exists()
     assert cert_path.parent.name == safe_cnpj
     assert cert_path.name == "meu_certificado.pfx"
-    assert cert_path.read_bytes() == b"PFX_CONTENT_FICTICIO_1234"
+    from app.core.security import is_encrypted_pfx_bytes, read_pfx_bytes
+
+    assert is_encrypted_pfx_bytes(cert_path.read_bytes())
+    assert read_pfx_bytes(cert_path) == b"PFX_CONTENT_FICTICIO_1234"
 
     # Limpeza do teste deletando o cliente via API
     del_resp = client.delete(f"/api/clients/{client_id}")

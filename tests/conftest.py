@@ -11,6 +11,9 @@ for path in (BACKEND_DIR, ROOT):
 
 # Isola os testes do `.env` local do desenvolvedor (ex.: SMTP/Telegram reais)
 os.environ.setdefault("NFSE_DISABLE_DOTENV", "1")
+# Chaves efêmeras exclusivas da suíte pytest (permite validar modo server/PostgreSQL sem usar .env local)
+os.environ.setdefault("NFSE_ENCRYPTION_KEY", "pytest_ephemeral_encryption_key_nfse_manager_2026")
+os.environ.setdefault("JWT_SECRET_KEY", "pytest_ephemeral_jwt_secret_key_nfse_manager_2026")
 for _external_var in (
     "DEFAULT_SMTP_HOST",
     "DEFAULT_SMTP_PORT",
@@ -67,9 +70,11 @@ def pytest_configure(config):
 @pytest.fixture(autouse=True)
 def _auto_auth_override(request):
     from app.api.routers.auth import get_current_user, require_admin_user
+    from app.core.security import auth_rate_limiter
     from app.main import app
     from app.models import User
 
+    auth_rate_limiter.reset_all()
     prev_current = app.dependency_overrides.get(get_current_user)
     prev_admin = app.dependency_overrides.get(require_admin_user)
 

@@ -306,8 +306,8 @@ export async function saveOperator() {
             await uiAlert({ title: 'Usuário inválido', message: 'O nome de usuário deve ter pelo menos 3 caracteres e não pode conter espaços.', variant: 'warning' });
             return;
         }
-        if (password.length < 4) {
-            await uiAlert({ title: 'Senha inválida', message: 'A senha inicial deve ter pelo menos 4 caracteres.', variant: 'warning' });
+        if (password.length < 8) {
+            await uiAlert({ title: 'Senha inválida', message: 'A senha inicial deve ter pelo menos 8 caracteres.', variant: 'warning' });
             return;
         }
     }
@@ -414,8 +414,8 @@ export async function submitResetOperatorPassword() {
     const confirmPwd = document.getElementById('reset-op-pwd-confirm')?.value || '';
 
     if (!userId) return;
-    if (pwd.length < 4) {
-        await uiAlert({ title: 'Senha inválida', message: 'A nova senha deve ter pelo menos 4 caracteres.', variant: 'warning' });
+    if (pwd.length < 8) {
+        await uiAlert({ title: 'Senha inválida', message: 'A nova senha deve ter pelo menos 8 caracteres.', variant: 'warning' });
         return;
     }
     if (pwd !== confirmPwd) {

@@ -7,6 +7,7 @@ O primeiro administrador é criado via CLI estilo Django:
 from __future__ import annotations
 
 import datetime
+import os
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -14,8 +15,14 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.permissions import sync_user_clients
-from app.core.config import allow_public_register
-from app.core.security import create_access_token, hash_password, verify_access_token, verify_password
+from app.core.config import allow_public_register, get_min_password_length
+from app.core.security import (
+    auth_rate_limiter,
+    create_access_token,
+    hash_password,
+    verify_access_token,
+    verify_password,
+)
 from app.database import get_db
 from app.models import User
 from app.schemas import (
@@ -30,6 +37,39 @@ from app.schemas import (
 from app.services.audit_service import AuditService, get_client_ip
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+def _rate_limit_config() -> tuple[int, int]:
+    try:
+        max_attempts = max(3, int(os.getenv("NFSE_AUTH_RATE_LIMIT_MAX", "10")))
+    except ValueError:
+        max_attempts = 10
+    try:
+        window_seconds = max(30, int(os.getenv("NFSE_AUTH_RATE_LIMIT_WINDOW_SECONDS", "300")))
+    except ValueError:
+        window_seconds = 300
+    return max_attempts, window_seconds
+
+
+def _validate_password_policy(password: Optional[str], field_label: str = "A senha") -> None:
+    min_len = get_min_password_length()
+    if not password or len(password) < min_len:
+        raise HTTPException(
+            status_code=400,
+            detail=f"{field_label} deve ter pelo menos {min_len} caracteres.",
+        )
+
+
+def _issue_user_token(user: User, expires_minutes: int = 1440) -> str:
+    return create_access_token(
+        {
+            "sub": user.username,
+            "uid": user.id,
+            "role": user.role,
+            "tv": int(getattr(user, "token_version", None) or 1),
+        },
+        expires_minutes=expires_minutes,
+    )
 
 
 def get_current_user(
@@ -53,6 +93,17 @@ def get_current_user(
     )
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Usuário inativo ou não encontrado.")
+
+    expected_tv = int(getattr(user, "token_version", None) or 1)
+    token_tv = payload.get("tv")
+    if token_tv is not None:
+        try:
+            if int(token_tv) != expected_tv:
+                raise HTTPException(status_code=401, detail="Sessão revogada. Faça login novamente.")
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=401, detail="Token inválido ou expirado.")
+    elif expected_tv > 1:
+        raise HTTPException(status_code=401, detail="Sessão revogada. Faça login novamente.")
     return user
 
 
@@ -80,7 +131,33 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     if not ident or not payload.password:
         raise HTTPException(status_code=400, detail="Informe usuário e senha.")
 
-    ip_addr = get_client_ip(request)
+    ip_addr = get_client_ip(request) or "unknown"
+    max_attempts, window_seconds = _rate_limit_config()
+    rl_ip_key = f"login:ip:{ip_addr}"
+    rl_pair_key = f"login:pair:{ip_addr}:{ident.lower()}"
+
+    for key, limit in ((rl_pair_key, max_attempts), (rl_ip_key, max_attempts * 3)):
+        blocked, retry_after = auth_rate_limiter.is_blocked(
+            key, max_attempts=limit, window_seconds=window_seconds
+        )
+        if blocked:
+            AuditService.record(
+                db,
+                action="auth.login_rate_limited",
+                entity_type="user",
+                actor_username=ident,
+                summary=f"Bloqueio temporário por excesso de tentativas de login para '{ident}'.",
+                details={"ident": ident, "retry_after": retry_after},
+                status="denied",
+                ip_address=ip_addr,
+                commit=True,
+            )
+            raise HTTPException(
+                status_code=429,
+                detail=f"Muitas tentativas de login. Aguarde {retry_after}s e tente novamente.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
     user = (
         db.query(User)
         .options(selectinload(User.client_links))
@@ -88,6 +165,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         .first()
     )
     if not user or not verify_password(payload.password, user.password_hash):
+        auth_rate_limiter.record(rl_pair_key, window_seconds=window_seconds)
+        auth_rate_limiter.record(rl_ip_key, window_seconds=window_seconds)
         AuditService.record(
             db,
             action="auth.login_failed",
@@ -104,6 +183,8 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
         raise HTTPException(status_code=401, detail="Credenciais inválidas.")
 
     if not user.is_active:
+        auth_rate_limiter.record(rl_pair_key, window_seconds=window_seconds)
+        auth_rate_limiter.record(rl_ip_key, window_seconds=window_seconds)
         AuditService.record(
             db,
             action="auth.login_failed",
@@ -116,8 +197,9 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
             ip_address=ip_addr,
             commit=True,
         )
-        raise HTTPException(status_code=403, detail="Usuário desativado.")
+        raise HTTPException(status_code=401, detail="Credenciais inválidas.")
 
+    auth_rate_limiter.clear(rl_pair_key)
     user.last_login_at = datetime.datetime.now(datetime.UTC)
     db.add(user)
     AuditService.record(
@@ -135,7 +217,7 @@ def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)
     db.commit()
     user = db.query(User).options(selectinload(User.client_links)).filter(User.id == user.id).first()
 
-    token = create_access_token({"sub": user.username, "uid": user.id, "role": user.role}, expires_minutes=1440)
+    token = _issue_user_token(user, expires_minutes=1440)
     return TokenResponse(
         access_token=token,
         token_type="bearer",
@@ -151,8 +233,22 @@ def register_user(payload: UserRegister, request: Request, db: Session = Depends
     O primeiro operador cadastrado no sistema recebe automaticamente o papel `admin`;
     os demais são criados como `operador` (respeitando `NFSE_ALLOW_PUBLIC_REGISTER`).
     """
+    ip_addr = get_client_ip(request) or "unknown"
+    max_attempts, window_seconds = _rate_limit_config()
+    rl_reg_key = f"register:ip:{ip_addr}"
+    blocked, retry_after = auth_rate_limiter.is_blocked(
+        rl_reg_key, max_attempts=max_attempts, window_seconds=window_seconds
+    )
+    if blocked:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Muitas tentativas de cadastro. Aguarde {retry_after}s e tente novamente.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
     total_users = db.query(User).count()
     if total_users > 0 and not allow_public_register():
+        auth_rate_limiter.record(rl_reg_key, window_seconds=window_seconds)
         raise HTTPException(status_code=403, detail="Auto-cadastro público desabilitado pelo administrador.")
 
     uname = (payload.username or "").strip()
@@ -160,14 +256,15 @@ def register_user(payload: UserRegister, request: Request, db: Session = Depends
         raise HTTPException(status_code=400, detail="O usuário deve ter pelo menos 3 caracteres.")
     if " " in uname:
         raise HTTPException(status_code=400, detail="O nome de usuário não pode conter espaços.")
-    if not payload.password or len(payload.password) < 4:
-        raise HTTPException(status_code=400, detail="A senha deve ter pelo menos 4 caracteres.")
+    _validate_password_policy(payload.password, "A senha")
 
     if db.query(User).filter(User.username == uname).first():
+        auth_rate_limiter.record(rl_reg_key, window_seconds=window_seconds)
         raise HTTPException(status_code=400, detail=f"Usuário '{uname}' já está cadastrado.")
 
     email_clean = (payload.email or "").strip().lower() or None
     if email_clean and db.query(User).filter(User.email == email_clean).first():
+        auth_rate_limiter.record(rl_reg_key, window_seconds=window_seconds)
         raise HTTPException(status_code=400, detail=f"E-mail '{email_clean}' já está em uso.")
 
     is_first_user = total_users == 0
@@ -180,6 +277,7 @@ def register_user(payload: UserRegister, request: Request, db: Session = Depends
         password_hash=hash_password(payload.password),
         role=role,
         is_active=1,
+        token_version=1,
         last_login_at=datetime.datetime.now(datetime.UTC),
     )
     db.add(new_user)
@@ -193,13 +291,14 @@ def register_user(payload: UserRegister, request: Request, db: Session = Depends
         summary=f"Auto-cadastro realizado para '{new_user.username}' ({role}).",
         details={"role": role, "is_first_user": is_first_user},
         status="success",
-        ip_address=get_client_ip(request),
+        ip_address=ip_addr,
         commit=False,
     )
     db.commit()
+    auth_rate_limiter.record(rl_reg_key, window_seconds=window_seconds)
     new_user = db.query(User).options(selectinload(User.client_links)).filter(User.id == new_user.id).first()
 
-    token = create_access_token({"sub": new_user.username, "uid": new_user.id, "role": new_user.role}, expires_minutes=1440)
+    token = _issue_user_token(new_user, expires_minutes=1440)
     return TokenResponse(
         access_token=token,
         token_type="bearer",
@@ -214,6 +313,30 @@ def get_me(current_user: User = Depends(get_current_user)):
     return current_user
 
 
+@router.post("/logout-all")
+def logout_all_sessions(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Revoga imediatamente todos os tokens JWT ativos do operador autenticado."""
+    current_user.token_version = int(getattr(current_user, "token_version", None) or 1) + 1
+    db.add(current_user)
+    AuditService.record(
+        db,
+        action="auth.logout_all",
+        entity_type="user",
+        entity_id=current_user.id,
+        current_user=current_user,
+        summary=f"Todas as sessões JWT de '{current_user.username}' foram revogadas.",
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=False,
+    )
+    db.commit()
+    return {"message": "Todas as sessões ativas foram encerradas com sucesso."}
+
+
 @router.post("/change-password")
 def change_password(
     payload: ChangePasswordRequest,
@@ -221,7 +344,7 @@ def change_password(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Altera a senha do próprio operador autenticado."""
+    """Altera a senha do próprio operador autenticado e revoga tokens anteriores."""
     ip_addr = get_client_ip(request)
     if not verify_password(payload.current_password, current_user.password_hash):
         AuditService.record(
@@ -237,10 +360,10 @@ def change_password(
             commit=True,
         )
         raise HTTPException(status_code=400, detail="Senha atual incorreta.")
-    if not payload.new_password or len(payload.new_password) < 4:
-        raise HTTPException(status_code=400, detail="A nova senha deve ter pelo menos 4 caracteres.")
+    _validate_password_policy(payload.new_password, "A nova senha")
 
     current_user.password_hash = hash_password(payload.new_password)
+    current_user.token_version = int(getattr(current_user, "token_version", None) or 1) + 1
     db.add(current_user)
     AuditService.record(
         db,
@@ -248,14 +371,19 @@ def change_password(
         entity_type="user",
         entity_id=current_user.id,
         current_user=current_user,
-        summary=f"Senha alterada pelo usuário '{current_user.username}'.",
-        details={"self_service": True},
+        summary=f"Senha alterada pelo usuário '{current_user.username}' (sessões anteriores revogadas).",
+        details={"self_service": True, "tokens_revoked": True},
         status="success",
         ip_address=ip_addr,
         commit=False,
     )
     db.commit()
-    return {"message": "Senha alterada com sucesso."}
+    new_token = _issue_user_token(current_user, expires_minutes=1440)
+    return {
+        "message": "Senha alterada com sucesso.",
+        "access_token": new_token,
+        "token_type": "bearer",
+    }
 
 
 @router.get("/users", response_model=List[UserResponse])
@@ -280,6 +408,7 @@ def create_user(
         raise HTTPException(status_code=400, detail="O usuário deve ter pelo menos 3 caracteres.")
     if " " in uname:
         raise HTTPException(status_code=400, detail="O nome de usuário não pode conter espaços.")
+    _validate_password_policy(payload.password, "A senha")
     if db.query(User).filter(User.username == uname).first():
         raise HTTPException(status_code=400, detail=f"Username '{uname}' já está em uso.")
 
@@ -380,14 +509,23 @@ def update_user(
     if "full_name" in fields_set:
         target.full_name = (payload.full_name or "").strip() or None
 
-    if payload.role is not None:
+    revoke_tokens = False
+    if payload.role is not None and payload.role != target.role:
         target.role = payload.role
+        revoke_tokens = True
 
-    if payload.is_active is not None:
+    if payload.is_active is not None and int(payload.is_active) != int(target.is_active or 0):
         target.is_active = int(payload.is_active)
+        if target.is_active == 0:
+            revoke_tokens = True
 
     if payload.password is not None:
+        _validate_password_policy(payload.password, "A senha")
         target.password_hash = hash_password(payload.password)
+        revoke_tokens = True
+
+    if revoke_tokens:
+        target.token_version = int(getattr(target, "token_version", None) or 1) + 1
 
     if target.role != "admin":
         if payload.client_links is not None:

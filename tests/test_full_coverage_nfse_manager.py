@@ -365,17 +365,23 @@ def test_invoices_sync_tasks_and_date_filters(api_client: TestClient):
 # ==============================================================================
 
 
-def test_downloads_batch_zip_and_background_download(api_client: TestClient, tmp_path: Path):
-    # Batch vazio -> 400; Batch com arquivos inexistentes -> 404
-    assert api_client.post("/api/download/batch", json={"arquivos": []}).status_code == 400
-    assert api_client.post("/api/download/batch", json={"arquivos": ["/nao/existe/x.xml"]}).status_code == 404
+def test_downloads_batch_zip_and_background_download(api_client: TestClient, tmp_path: Path, monkeypatch):
+    # Batch vazio -> 400; Caminho fora de downloads -> 403; Arquivo inexistente dentro de downloads -> 404
+    with monkeypatch.context() as mp:
+        mp.setenv("NFSE_DOWNLOADS_DIR", str(tmp_path))
+        assert api_client.post("/api/download/batch", json={"arquivos": []}).status_code == 400
+        assert api_client.post("/api/download/batch", json={"arquivos": ["/nao/existe/x.xml"]}).status_code == 403
+        assert (
+            api_client.post("/api/download/batch", json={"arquivos": [str(tmp_path / "inexistente.xml")]}).status_code
+            == 404
+        )
 
-    # Batch com arquivo real -> cria ZIP
-    dummy_xml = tmp_path / "teste_lote.xml"
-    dummy_xml.write_text("<NFSe/>", encoding="utf-8")
-    r_zip = api_client.post("/api/download/batch", json={"arquivos": [str(dummy_xml)]})
-    assert r_zip.status_code == 200
-    assert r_zip.json()["zip_path"].endswith(".zip")
+        # Batch com arquivo real dentro de downloads -> cria ZIP
+        dummy_xml = tmp_path / "teste_lote.xml"
+        dummy_xml.write_text("<NFSe/>", encoding="utf-8")
+        r_zip = api_client.post("/api/download/batch", json={"arquivos": [str(dummy_xml)]})
+        assert r_zip.status_code == 200
+        assert r_zip.json()["zip_path"].endswith(".zip")
 
     # /api/download/sync-portal
     with patch("app.api.routers.downloads.background_download") as mock_dl:
@@ -464,7 +470,8 @@ def test_downloads_batch_zip_and_background_download(api_client: TestClient, tmp
 # ==============================================================================
 
 
-def test_system_endpoints_and_update_download_apply(api_client: TestClient, tmp_path: Path):
+def test_system_endpoints_and_update_download_apply(api_client: TestClient, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("NFSE_DOWNLOADS_DIR", str(tmp_path))
     # Support message
     r_sup = api_client.post(
         "/api/support/message",
@@ -762,7 +769,8 @@ async def test_adn_service_and_routers_edge_cases_and_error_branches(api_client:
         db.close()
 
 
-def test_downloads_and_system_internal_helpers(api_client: TestClient, tmp_path: Path):
+def test_downloads_and_system_internal_helpers(api_client: TestClient, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("NFSE_DOWNLOADS_DIR", str(tmp_path))
     # _path_candidates, _infer_file_kind, _clear_stale_reference
     assert downloads._path_candidates("") == []
     inv = Invoice(id=1, numero="1", chave="1" * 50, xml_path="/x/a.dat", pdf_path="/x/b.dat")

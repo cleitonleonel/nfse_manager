@@ -75,6 +75,7 @@ def background_sync(
             client_start = int((idx / total_clients) * 100)
             client_end = int(((idx + 1) / total_clients) * 100)
             client_span = max(1, client_end - client_start)
+            nfse = None
             try:
                 TaskStore.update_task(
                     sync_id,
@@ -174,6 +175,9 @@ def background_sync(
                     message=f"[{idx + 1}/{len(clients_to_sync)}] Falha ao processar {client_db.razao_social}: {ce}",
                     progress=max(client_start, int(cur_task.get("progress", 0))),
                 )
+            finally:
+                if nfse is not None and hasattr(nfse, "close"):
+                    nfse.close()
 
         if succeeded_clients == 0 and failed_errors:
             TaskStore.set_task(
