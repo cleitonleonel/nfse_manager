@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.4.2 (2026-12-01)
+
+Comparativo a partir de `v0.4.0`.
+
+### Destaques
+
+Hardening completo de segurança AppSec (chaves fail-closed em servidor e únicas 0600 no Desktop, cifragem em repouso de certificados .pfx com limpeza efêmera em /dev/shm, rate-limit HTTP 429, revogação JWT via token_version, proteção anti-Path-Traversal/Zip-Slip/XXE/SSRF/DOM-XSS, headers/CSP no Nginx e Tauri, container não-root e auditor AppSec no CI), visualizador DANFSe offline com PDF.js + zoom (compatível com Tauri Linux WebKitGTK) e correção do manifesto latest.json do auto-updater.
+
+### Novas Funcionalidades
+
+- `e667d34` feat: endurece segurança AppSec (chaves fail-closed, cifragem .pfx, rate-limit, revogação JWT e auditor CI) (cleiton)
+- `1d5e6ff` feat: adiciona renderizador offline PDF.js com zoom no visualizador embutido de DANFSe (compatível com Tauri Linux WebKitGTK) (cleiton)
+- `07ede7d` feat: adiciona configuração de SMTP padrão pela interface exclusiva do app Desktop Tauri (cleiton)
+
+### Infraestrutura, Build e CI/CD
+
+- `c350931` ci: usa datetime.timezone.utc no publish-updater-manifest (compatível com Python 3.10 no ubuntu-22.04) (cleiton)
+- `c69913a` chore: publica release v0.4.1 — Configuração de SMTP padrão do escritório pela interface exclusiva do... (cleiton)
+- `719d31a` ci: propaga secrets para desktop-installers com secrets: inherit no auto-release (cleiton)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 7 arquivo(s)
+- **CI/CD & Automação**: 4 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 20 arquivo(s)
+- **Documentação**: 3 arquivo(s)
+- **Frontend SPA**: 12 arquivo(s)
+- **Testes Automatizados**: 9 arquivo(s)
+- **Desktop Tauri & Empacotamento**: 4 arquivo(s)
+
 ## v0.4.1 (2026-12-01)
 
 Comparativo a partir de `v0.4.0`.

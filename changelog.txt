@@ -2,6 +2,95 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.4.2  (Data: 2026-12-01 15:34:31)
+Base anterior: v0.4.1 (tag: v0.4.0)
+Commits incluidos: 6 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Hardening completo de segurança AppSec (chaves fail-closed em servidor e únicas 0600 no Desktop, cifragem em repouso de certificados .pfx com limpeza efêmera em /dev/shm, rate-limit HTTP 429, revogação JWT via token_version, proteção anti-Path-Traversal/Zip-Slip/XXE/SSRF/DOM-XSS, headers/CSP no Nginx e Tauri, container não-root e auditor AppSec no CI), visualizador DANFSe offline com PDF.js + zoom (compatível com Tauri Linux WebKitGTK) e correção do manifesto latest.json do auto-updater.
+
+Resumo git (v0.4.0..HEAD): 59 files changed, 3329 insertions(+), 289 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Novas Funcionalidades (3):
+      - [e667d34] (2026-12-01) feat: endurece segurança AppSec (chaves fail-closed, cifragem .pfx, rate-limit, revogação JWT e auditor CI) — cleiton
+      - [1d5e6ff] (2026-12-01) feat: adiciona renderizador offline PDF.js com zoom no visualizador embutido de DANFSe (compatível com Tauri Linux WebKitGTK) — cleiton
+      - [07ede7d] (2026-12-01) feat: adiciona configuração de SMTP padrão pela interface exclusiva do app Desktop Tauri — cleiton
+  * Infraestrutura, Build e CI/CD (3):
+      - [c350931] (2026-12-01) ci: usa datetime.timezone.utc no publish-updater-manifest (compatível com Python 3.10 no ubuntu-22.04) — cleiton
+      - [c69913a] (2026-12-01) chore: publica release v0.4.1 — Configuração de SMTP padrão do escritório pela interface exclusiva do... — cleiton
+      - [719d31a] (2026-12-01) ci: propaga secrets para desktop-installers com secrets: inherit no auto-release — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [Raiz & Configuração] (7 arquivos)
+      M          .env.example
+      M          AGENTS.md
+      M          CHANGELOG.md
+      M          README.md
+      M          changelog.txt
+      M          database/docker-compose.yml
+      M          pyproject.toml
+  [CI/CD & Automação] (4 arquivos)
+      M          .github/workflows/auto-release.yml
+      M          .github/workflows/ci.yml
+      M          .github/workflows/desktop-installers.yml
+      A          scripts/security_audit.py
+  [Backend (API, Serviços & Banco)] (20 arquivos)
+      M          backend/Dockerfile
+      M          backend/app/api/deps.py
+      M          backend/app/api/routers/auth.py
+      M          backend/app/api/routers/clients.py
+      M          backend/app/api/routers/downloads.py
+      M          backend/app/api/routers/invoices.py
+      M          backend/app/api/routers/system.py
+      M          backend/app/core/config.py
+      M          backend/app/core/security.py
+      M          backend/app/main.py
+      M          backend/app/models.py
+      M          backend/app/schemas.py
+      M          backend/app/services/adn_service.py
+      M          backend/app/services/audit_service.py
+      M          backend/app/services/backup_service.py
+      M          backend/app/services/email_service.py
+      M          backend/app/services/html_xml_service.py
+      M          backend/docker-compose.yml
+      A          backend/migrations/versions/0007_add_system_settings.py
+      A          backend/migrations/versions/0008_add_user_token_version.py
+  [Documentação] (3 arquivos)
+      M          docs/api-referencia.md
+      M          docs/desktop-tauri.md
+      M          docs/instalacao.md
+  [Frontend SPA] (12 arquivos)
+      M          frontend/css/components/modals.css
+      M          frontend/index.html
+      M          frontend/js/core/ui.js
+      M          frontend/js/main.js
+      M          frontend/js/pages/about.js
+      M          frontend/js/pages/clients.js
+      M          frontend/js/pages/emission.js
+      M          frontend/js/pages/users.js
+      M          frontend/nginx.conf
+      A          frontend/vendor/pdfjs/pdf.min.js
+      A          frontend/vendor/pdfjs/pdf.worker.min.js
+      M          frontend/views/about.html
+  [Testes Automatizados] (9 arquivos)
+      M          tests/conftest.py
+      M          tests/test_client_deletion_and_certs.py
+      A          tests/test_desktop_smtp_default.py
+      M          tests/test_full_coverage_nfse_manager.py
+      M          tests/test_html_to_xml_and_pdf.py
+      M          tests/test_manage_auth_worker_and_certs.py
+      M          tests/test_r1_r2_audit_security.py
+      M          tests/test_router_auth_guards.py
+      A          tests/test_security_hardening.py
+  [Desktop Tauri & Empacotamento] (4 arquivos)
+      M          ui/package-lock.json
+      M          ui/package.json
+      M          ui/src-tauri/Cargo.toml
+      M          ui/src-tauri/tauri.conf.json
+
+================================================================================
 VERSAO v0.4.1  (Data: 2026-12-01 14:05:50)
 Base anterior: v0.4.0 (tag: v0.4.0)
 Commits incluidos: 2 | Arquivos pendentes no workspace: 0
