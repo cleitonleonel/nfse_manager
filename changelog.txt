@@ -2,6 +2,32 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.5.3  (Data: 2026-12-01 17:56:23)
+Base anterior: v0.5.2 (tag: v0.5.2)
+Commits incluidos: 1 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Corrige visualização embutida de DANFSe sob CSP estrita no Web/Docker e App Desktop Tauri (libera frame-src/object-src/connect-src blob:, ativa PDF.js com isEvalSupported: false e fallback sem worker) e corrige sintaxe YAML da linha 64 no workflow ci.yml.
+
+Resumo git (v0.5.2..HEAD): 5 files changed, 47 insertions(+), 7 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Correções e Estabilidade (1):
+      - [2929bf8] (2026-12-01) fix: corrige YAML da linha 64 no ci.yml e libera CSP blob/isEvalSupported=false para o visualizador DANFSe — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [CI/CD & Automação] (1 arquivos)
+      M          .github/workflows/ci.yml
+  [Frontend SPA] (2 arquivos)
+      M          frontend/js/core/ui.js
+      M          frontend/nginx.conf
+  [Testes Automatizados] (1 arquivos)
+      M          tests/test_security_hardening.py
+  [Desktop Tauri & Empacotamento] (1 arquivos)
+      M          ui/src-tauri/tauri.conf.json
+
+================================================================================
 VERSAO v0.5.2  (Data: 2026-12-01 17:14:32)
 Base anterior: v0.5.1 (tag: v0.5.1)
 Commits incluidos: 1 | Arquivos pendentes no workspace: 0

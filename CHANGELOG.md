@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.5.3 (2026-12-01)
+
+Comparativo a partir de `v0.5.2`.
+
+### Destaques
+
+Corrige visualização embutida de DANFSe sob CSP estrita no Web/Docker e App Desktop Tauri (libera frame-src/object-src/connect-src blob:, ativa PDF.js com isEvalSupported: false e fallback sem worker) e corrige sintaxe YAML da linha 64 no workflow ci.yml.
+
+### Correções e Estabilidade
+
+- `2929bf8` fix: corrige YAML da linha 64 no ci.yml e libera CSP blob/isEvalSupported=false para o visualizador DANFSe (cleiton)
+
+### Resumo por Camada
+
+- **CI/CD & Automação**: 1 arquivo(s)
+- **Frontend SPA**: 2 arquivo(s)
+- **Testes Automatizados**: 1 arquivo(s)
+- **Desktop Tauri & Empacotamento**: 1 arquivo(s)
+
 ## v0.5.2 (2026-12-01)
 
 Comparativo a partir de `v0.5.1`.
