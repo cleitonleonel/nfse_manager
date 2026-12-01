@@ -164,6 +164,17 @@ def test_migrations_engine_and_manage_cli(tmp_path: Path, monkeypatch):
     # 6. Rodar migrate novamente não deve reaplicar nada
     assert migrate(migrations_dir=mig_dir, db_engine=temp_engine) == []
 
+    # 6.1. Garante que makemigrations usa max(version)+1 (sem colisão se houver lacuna numérica)
+    gap_dir = tmp_path / "migrations_gap"
+    gap_dir.mkdir()
+    (gap_dir / "0004_only_gap.py").write_text(
+        'version = "0004"\nname = "only_gap"\noperations = []\ndef upgrade(conn, db_engine): pass\n',
+        encoding="utf-8",
+    )
+    mig_gap = makemigrations(name="after gap", migrations_dir=gap_dir)
+    assert mig_gap is not None
+    assert mig_gap.name == "0005_after_gap.py"
+
     # 7. Testa os subcomandos da CLI `manage.py`
     assert manage.main(["showmigrations"]) == 0
     assert manage.main(["makemigrations"]) == 0

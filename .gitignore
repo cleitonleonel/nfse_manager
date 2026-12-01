@@ -34,7 +34,6 @@ ui/src-tauri/binaries/
 .agents/
 backend/certificados/
 backend/downloads/
-backend/migrations/
 certificados/
 downloads/
 

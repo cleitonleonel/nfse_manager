@@ -121,7 +121,12 @@ def makemigrations(
     if not operations:
         return None
 
-    next_num = len(existing_files) + 1
+    existing_nums = []
+    for fpath in existing_files:
+        m = re.match(r"^(\d+)_", fpath.name)
+        if m:
+            existing_nums.append(int(m.group(1)))
+    next_num = (max(existing_nums) if existing_nums else 0) + 1
     version_str = f"{next_num:04d}"
     if not name:
         if next_num == 1:
