@@ -151,5 +151,6 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/desktop-installers.yml
+    secrets: inherit
     with:
       tag_name: ${{ needs.release.outputs.tag_name }}
