@@ -73,7 +73,7 @@ function renderOnboardingWizard(statsData) {
                     <div class="onboarding-step__title">Cadastre sua Empresa</div>
                     <div class="onboarding-step__desc">Informe o CNPJ e conecte seu Certificado A1 (.pfx) ou login do Portal Nacional (MEI sem A1).</div>
                 </div>
-                <button type="button" class="btn ${hasClients ? 'btn-secondary' : 'btn-primary'} btn-sm" onclick="App.navigate('clients')">${hasClients ? 'Ver Empresas' : 'Cadastrar Empresa'}</button>
+                <button type="button" class="btn ${hasClients ? 'btn-secondary' : 'btn-primary'} btn-sm" onclick="App.showPage('clients')">${hasClients ? 'Ver Empresas' : 'Cadastrar Empresa'}</button>
             </div>
             <div class="onboarding-step">
                 <div>
@@ -81,7 +81,7 @@ function renderOnboardingWizard(statsData) {
                     <div class="onboarding-step__title">E-mail &amp; Backup Automático</div>
                     <div class="onboarding-step__desc">Configure o SMTP padrão e ative o backup agendado para manter suas notas sempre protegidas.</div>
                 </div>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('about')">Abrir Sistema</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.showPage('about')">Abrir Sistema</button>
             </div>
             <div class="onboarding-step ${hasNotes ? 'is-done' : ''}">
                 <div>
@@ -89,7 +89,7 @@ function renderOnboardingWizard(statsData) {
                     <div class="onboarding-step__title">Emita sua 1ª NFS-e</div>
                     <div class="onboarding-step__desc">Preencha o tomador e o valor; se a internet oscilar, salvamos automaticamente na fila de reenvio.</div>
                 </div>
-                <button type="button" class="btn ${hasClients && !hasNotes ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="App.navigate('emission')">Ir para Emissão</button>
+                <button type="button" class="btn ${hasClients && !hasNotes ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="App.showPage('emission')">Ir para Emissão</button>
             </div>
         </div>
     `;
