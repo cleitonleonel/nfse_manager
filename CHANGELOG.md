@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.7.1 (2026-12-03)
+
+Comparativo a partir de `v0.7.0`.
+
+### Destaques
+
+Corrige navegação dos botões do guia de onboarding (App.showPage) e adiciona teste automático de handlers App.* do frontend.
+
+### Correções e Estabilidade
+
+- `d416cfb` fix: corrige navegação dos botões do guia de onboarding para usar App.showPage (cleiton)
+
+### Testes e Qualidade
+
+- `dd3dd1a` test: adiciona validação automática de handlers App.* do frontend e torna regra obrigatória no AGENTS.md (cleiton)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 1 arquivo(s)
+- **Frontend SPA**: 1 arquivo(s)
+- **Testes Automatizados**: 1 arquivo(s)
+
 ## v0.7.0 (2026-12-03)
 
 Comparativo a partir de `v0.6.0`.

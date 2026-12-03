@@ -2,6 +2,31 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.7.1  (Data: 2026-12-03 18:12:25)
+Base anterior: v0.7.0 (tag: v0.7.0)
+Commits incluidos: 2 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Corrige navegação dos botões do guia de onboarding (App.showPage) e adiciona teste automático de handlers App.* do frontend.
+
+Resumo git (v0.7.0..HEAD): 3 files changed, 123 insertions(+), 4 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Correções e Estabilidade (1):
+      - [d416cfb] (2026-12-03) fix: corrige navegação dos botões do guia de onboarding para usar App.showPage — cleiton
+  * Testes e Qualidade (1):
+      - [dd3dd1a] (2026-12-03) test: adiciona validação automática de handlers App.* do frontend e torna regra obrigatória no AGENTS.md — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [Raiz & Configuração] (1 arquivos)
+      M          AGENTS.md
+  [Frontend SPA] (1 arquivos)
+      M          frontend/js/pages/dashboard.js
+  [Testes Automatizados] (1 arquivos)
+      A          tests/test_frontend_app_handlers.py
+
+================================================================================
 VERSAO v0.7.0  (Data: 2026-12-03 17:43:55)
 Base anterior: v0.6.0 (tag: v0.6.0)
 Commits incluidos: 4 | Arquivos pendentes no workspace: 0
