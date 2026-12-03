@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.7.0 (2026-12-03)
+
+Comparativo a partir de `v0.6.0`.
+
+### Destaques
+
+Emissão completa de NFS-e via Portal Nacional para MEI sem certificado A1, fila explícita de rascunhos e reenvio automático com backoff exponencial, termômetro de limite anual MEI/Simples, pacote mensal do contador (ZIP e e-mail) + WhatsApp, onboarding 60s com Modo Solo/Escritório, backup automático agendado e backup cifrado AES-256-GCM (.nfsebak).
+
+### Novas Funcionalidades
+
+- `3b9199e` feat: adiciona backup cifrado com senha AES-256-GCM (.nfsebak) e restauração protegida (cleiton)
+- `bb93f93` feat: adiciona termômetro MEI/Simples, pacote do contador ZIP/e-mail, WhatsApp, onboarding 60s e backup automático (cleiton)
+- `b4d7f44` feat: adiciona fila explícita de rascunhos e reenvio automático na emissão individual (cleiton)
+- `e254b21` feat: integra emissão de NFS-e completa via Portal Nacional para MEI sem certificado A1 (cleiton)
+
+### Resumo por Camada
+
+- **Backend (API, Serviços & Banco)**: 15 arquivo(s)
+- **Frontend SPA**: 11 arquivo(s)
+- **Raiz & Configuração**: 1 arquivo(s)
+- **Testes Automatizados**: 3 arquivo(s)
+
 ## v0.6.0 (2026-12-03)
 
 Comparativo a partir de `v0.5.3`.

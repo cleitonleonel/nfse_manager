@@ -2,6 +2,60 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.7.0  (Data: 2026-12-03 17:43:55)
+Base anterior: v0.6.0 (tag: v0.6.0)
+Commits incluidos: 4 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Emissão completa de NFS-e via Portal Nacional para MEI sem certificado A1, fila explícita de rascunhos e reenvio automático com backoff exponencial, termômetro de limite anual MEI/Simples, pacote mensal do contador (ZIP e e-mail) + WhatsApp, onboarding 60s com Modo Solo/Escritório, backup automático agendado e backup cifrado AES-256-GCM (.nfsebak).
+
+Resumo git (v0.6.0..HEAD): 30 files changed, 4778 insertions(+), 118 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Novas Funcionalidades (4):
+      - [3b9199e] (2026-12-03) feat: adiciona backup cifrado com senha AES-256-GCM (.nfsebak) e restauração protegida — cleiton
+      - [bb93f93] (2026-12-03) feat: adiciona termômetro MEI/Simples, pacote do contador ZIP/e-mail, WhatsApp, onboarding 60s e backup automático — cleiton
+      - [b4d7f44] (2026-12-03) feat: adiciona fila explícita de rascunhos e reenvio automático na emissão individual — cleiton
+      - [e254b21] (2026-12-03) feat: integra emissão de NFS-e completa via Portal Nacional para MEI sem certificado A1 — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [Backend (API, Serviços & Banco)] (15 arquivos)
+      M          backend/app/api/permissions.py
+      M          backend/app/api/routers/analytics.py
+      M          backend/app/api/routers/clients.py
+      A          backend/app/api/routers/emission_queue.py
+      M          backend/app/api/routers/invoices.py
+      M          backend/app/api/routers/reports.py
+      M          backend/app/api/routers/system.py
+      M          backend/app/main.py
+      M          backend/app/models.py
+      M          backend/app/schemas.py
+      M          backend/app/services/adn_service.py
+      M          backend/app/services/backup_service.py
+      A          backend/app/services/emission_queue_service.py
+      M          backend/app/services/scheduler_service.py
+      A          backend/migrations/versions/0010_add_emission_queue.py
+  [Frontend SPA] (11 arquivos)
+      M          frontend/css/pages/dashboard.css
+      M          frontend/css/pages/emission.css
+      M          frontend/js/main.js
+      M          frontend/js/pages/about.js
+      M          frontend/js/pages/dashboard.js
+      M          frontend/js/pages/emission.js
+      M          frontend/js/pages/invoices.js
+      M          frontend/views/about.html
+      M          frontend/views/dashboard.html
+      M          frontend/views/emission.html
+      M          frontend/views/invoices.html
+  [Raiz & Configuração] (1 arquivos)
+      M          poetry.lock
+  [Testes Automatizados] (3 arquivos)
+      A          tests/test_emission_queue.py
+      A          tests/test_portal_nacional_emission.py
+      A          tests/test_product_differentiators.py
+
+================================================================================
 VERSAO v0.6.0  (Data: 2026-12-03 11:00:03)
 Base anterior: v0.5.3 (tag: v0.5.3)
 Commits incluidos: 2 | Arquivos pendentes no workspace: 0
