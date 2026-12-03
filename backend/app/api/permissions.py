@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import false as sa_false, or_
 from sqlalchemy.orm import Session
 
-from app.models import Client, Invoice, User, UserClient
+from app.models import Client, EmissionQueue, Invoice, User, UserClient
 
 
 def is_admin_user(user: Optional[User]) -> bool:
@@ -68,6 +68,15 @@ def assert_invoice_access(db: Session, user: User, invoice: Optional[Invoice]) -
     if invoice is None or is_admin_user(user):
         return None
     return assert_client_access(db, user, invoice.client_id, allow_none_for_admin=False)
+
+
+def assert_queue_item_access(
+    db: Session, user: User, item: Optional[EmissionQueue]
+) -> Optional[List[int]]:
+    """Valida se `user` tem permissão para acessar/operar o item da fila `EmissionQueue`."""
+    if item is None or is_admin_user(user):
+        return None
+    return assert_client_access(db, user, item.client_id, allow_none_for_admin=False)
 
 
 def filter_query_by_allowed_clients(

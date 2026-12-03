@@ -1,7 +1,7 @@
 import datetime
 import logging
 import uuid
-from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Float, UniqueConstraint, text
+from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Float, Index, UniqueConstraint, text
 from sqlalchemy.orm import relationship
 from sqlalchemy.types import TypeDecorator
 from app.core.security import decrypt_secret, encrypt_secret, is_encrypted
@@ -134,6 +134,7 @@ class Client(Base):
     user_links = relationship("UserClient", back_populates="client", cascade="all, delete-orphan")
     batch_imports = relationship("BatchImport", back_populates="client", cascade="all, delete-orphan")
     recurring_batches = relationship("RecurringBatchTemplate", back_populates="client", cascade="all, delete-orphan")
+    emission_queue_items = relationship("EmissionQueue", back_populates="client", cascade="all, delete-orphan")
 
     @property
     def dias_para_vencer(self) -> int | None:
@@ -442,6 +443,61 @@ class SystemSetting(Base):
     )
 
 
+class EmissionQueue(Base):
+    """Fila explícita de rascunhos e reenvio automático para emissão individual (ADN v1.01 e Portal MEI)."""
+
+    __tablename__ = "emission_queue"
+    __table_args__ = (
+        UniqueConstraint("client_id", "idempotency_key", name="uq_emission_queue_client_idempotency"),
+        Index("ix_emission_queue_status_next_retry", "status", "next_retry_at"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    channel = Column(String, nullable=False, default="adn", index=True)  # adn | portal_mei
+    ambiente = Column(String, nullable=False, default="homologacao")  # homologacao | producao
+    status = Column(
+        String, nullable=False, default="draft", index=True
+    )  # draft | pending_retry | processing | sent | failed_permanent
+    idempotency_key = Column(String, nullable=False, default=lambda: str(uuid.uuid4()))
+    payload_json = Column(String, nullable=False)  # EmitirDpsRequest sanitizado (sem PFX/senha)
+    tomador_nome = Column(String, nullable=True)
+    tomador_documento = Column(String, nullable=True)
+    valor_servicos = Column(Float, nullable=False, default=0.0)
+    descricao_resumo = Column(String, nullable=True)
+    serie_dps = Column(String, nullable=True)
+    dps_number = Column(Integer, nullable=True)
+    id_dps = Column(String, nullable=True, index=True)
+    xml_dps_path = Column(String, nullable=True)
+    portal_idr = Column(String, nullable=True)
+    requires_reconciliation = Column(Integer, nullable=False, default=0)
+    attempt_count = Column(Integer, nullable=False, default=0)
+    max_attempts = Column(Integer, nullable=False, default=10)
+    next_retry_at = Column(DateTime, nullable=True, index=True)
+    last_error = Column(String, nullable=True)
+    last_http_status = Column(Integer, nullable=True)
+    invoice_id = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True, index=True)
+    locked_by = Column(String, nullable=True)
+    locked_at = Column(DateTime, nullable=True)
+    created_at = Column(
+        DateTime,
+        default=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None),
+        nullable=False,
+    )
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None),
+        onupdate=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None),
+        nullable=False,
+    )
+    sent_at = Column(DateTime, nullable=True)
+
+    client = relationship("Client", back_populates="emission_queue_items")
+    created_by_user = relationship("User")
+    invoice = relationship("Invoice")
+
+
 PG_FK_PARITY_SPECS = (
     ("batch_import_items", "batch_id", "batch_imports", "id", "CASCADE"),
     ("batch_import_items", "invoice_id", "invoices", "id", "SET NULL"),
@@ -457,6 +513,9 @@ PG_FK_PARITY_SPECS = (
     ("recurring_batch_template_items", "template_id", "recurring_batch_templates", "id", "CASCADE"),
     ("recurring_batch_template_items", "customer_id", "customers", "id", "CASCADE"),
     ("recurring_batch_template_items", "service_item_id", "service_items", "id", "SET NULL"),
+    ("emission_queue", "client_id", "clients", "id", "CASCADE"),
+    ("emission_queue", "created_by_user_id", "users", "id", "SET NULL"),
+    ("emission_queue", "invoice_id", "invoices", "id", "SET NULL"),
 )
 
 ADDITIVE_INDEX_SPECS = (
@@ -476,6 +535,11 @@ ADDITIVE_INDEX_SPECS = (
     ("recurring_batch_template_items", "ix_recurring_batch_template_items_template_id", "template_id"),
     ("recurring_batch_template_items", "ix_recurring_batch_template_items_customer_id", "customer_id"),
     ("customers", "ix_customers_grupo", "grupo"),
+    ("emission_queue", "ix_emission_queue_client_id", "client_id"),
+    ("emission_queue", "ix_emission_queue_status", "status"),
+    ("emission_queue", "ix_emission_queue_next_retry_at", "next_retry_at"),
+    ("emission_queue", "ix_emission_queue_id_dps", "id_dps"),
+    ("emission_queue", "ix_emission_queue_invoice_id", "invoice_id"),
 )
 
 

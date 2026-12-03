@@ -1618,6 +1618,7 @@ class AdnService:
         db: Session,
         req: EmitirDpsRequest,
         current_user: Optional[User] = None,
+        _from_queue_item: Optional[Any] = None,
     ) -> Dict[str, Any]:
         client_db, prestador, signer, ambiente = cls._resolver_prestador_e_certificado(
             db=db,
@@ -1720,7 +1721,17 @@ class AdnService:
         erros_sefin_list: List[Any] = []
         foi_para_contingencia = False
         foi_rejeitada = False
+        portal_requires_reconciliation = False
+        portal_idr_falha: Optional[str] = None
         regime_prest = str(prestador.get("regime") or "normal").strip().lower()
+
+        from app.services.emission_queue_service import (
+            EmissionQueueService,
+            format_iso_utc,
+            is_transient_adn_error,
+            is_transient_portal_error,
+            utc_now_naive,
+        )
 
         if req.transmitir and assinado_com_certificado:
             tentativas_envio = 1
@@ -1732,12 +1743,11 @@ class AdnService:
                     xml_dps_path = cls._salvar_xml_disco(xml_assinado, "dps", f"{id_dps}.xml")
                 if not resultado_adn.get("sucesso"):
                     sc = int(resultado_adn.get("status_code") or 0)
-                    has_transport_err = bool(resultado_adn.get("erro") or resultado_adn.get("erro_transporte"))
                     ultimo_erro_envio, erros_sefin_list = cls._extrair_erros_adn(
                         resultado_adn,
                         regime=regime_prest,
                     )
-                    if sc == 0 or sc >= 500 or has_transport_err:
+                    if is_transient_adn_error(sc, resultado_adn):
                         foi_para_contingencia = True
                     else:
                         foi_rejeitada = True
@@ -1768,12 +1778,83 @@ class AdnService:
                 )
                 resultado_adn = await cls._emitir_via_portal_nacional(client_db, dados_portal)
                 if not resultado_adn.get("sucesso"):
-                    foi_rejeitada = True
+                    sc_portal = int(resultado_adn.get("status_code") or 0)
                     ultimo_erro_envio = str(resultado_adn.get("mensagem") or "Falha na emissão via Portal Nacional.")
                     erros_sefin_list = list(resultado_adn.get("erros") or [])
+                    portal_idr_falha = resultado_adn.get("idr")
+                    if is_transient_portal_error(sc_portal, resultado_adn):
+                        foi_para_contingencia = True
+                        if resultado_adn.get("etapa") == "emitir":
+                            portal_requires_reconciliation = True
+                    else:
+                        foi_rejeitada = True
         elif req.transmitir and not assinado_com_certificado:
             foi_para_contingencia = True
             ultimo_erro_envio = "Aguardando certificado A1 para assinatura e transmissão."
+
+        usar_emission_queue = bool(
+            client_db is not None
+            and (
+                _from_queue_item is not None
+                or bool(getattr(req, "queue_on_network_error", False))
+            )
+        )
+        if foi_para_contingencia and usar_emission_queue:
+            if client_db and not vai_via_portal and (client_db.ultimo_numero_dps or 0) < int(numero):
+                client_db.ultimo_numero_dps = int(numero)
+                db.add(client_db)
+                db.commit()
+            canal_fila = "portal_mei" if vai_via_portal else "adn"
+            permanent_reason = None
+            if canal_fila == "portal_mei" and str(ambiente).strip().lower() != "producao":
+                permanent_reason = ultimo_erro_envio
+            elif not assinado_com_certificado and not cls._client_pode_emitir_via_portal(client_db):
+                permanent_reason = ultimo_erro_envio
+            q_item = EmissionQueueService.enqueue_from_emission_failure(
+                db,
+                req=req,
+                client_db=client_db,
+                current_user=current_user,
+                channel=canal_fila,
+                ambiente=ambiente,
+                last_error=ultimo_erro_envio or "Falha temporária de comunicação com a Sefin/ADN.",
+                last_http_status=int(resultado_adn.get("status_code") or 0),
+                serie_dps=str(serie) if not vai_via_portal else None,
+                dps_number=int(numero) if not vai_via_portal else None,
+                id_dps=id_dps if not vai_via_portal else None,
+                xml_dps_path=xml_dps_path if not vai_via_portal else None,
+                portal_idr=portal_idr_falha,
+                requires_reconciliation=portal_requires_reconciliation,
+                queue_id=_from_queue_item.id if _from_queue_item is not None else req.queue_id,
+                idempotency_key=req.idempotency_key,
+                permanent_reason=permanent_reason,
+            )
+            return {
+                "invoice_id": None,
+                "queued": True,
+                "queue_id": q_item.id,
+                "queue_status": q_item.status,
+                "next_retry_at": format_iso_utc(q_item.next_retry_at),
+                "attempt_count": q_item.attempt_count,
+                "max_attempts": q_item.max_attempts,
+                "id_dps": id_dps,
+                "chave_acesso": None,
+                "status_nota": "fila_contingencia",
+                "assinado_com_certificado": assinado_com_certificado,
+                "canal_emissao": canal_fila,
+                "validacao_xsd": validacao_pos,
+                "tributacao": tributacao_calc,
+                "xml_dps_path": xml_dps_path,
+                "pdf_path": None,
+                "xml_gerado": xml_bruto,
+                "xml_assinado": xml_assinado,
+                "envio_adn": resultado_adn,
+                "email_enviado": None,
+                "erros": erros_sefin_list,
+                "ultimo_erro_envio": q_item.last_error,
+                "tomador_documento": clean_digits(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "") or None,
+                "tomador_nome": (tomador.get("razao_social") or tomador.get("nome") or "") or None,
+            }
 
         emitida_via_portal = bool(resultado_adn.get("sucesso") and resultado_adn.get("canal") == "portal_nacional")
         chave_gerada = resultado_adn.get("chave_acesso") or id_dps.replace("DPS", "").ljust(50, "0")[:50]
@@ -1897,8 +1978,43 @@ class AdnService:
             except Exception as exc:
                 email_resultado = {"sucesso": False, "erro": str(exc)}
 
+        # Sincroniza status na `emission_queue` quando a emissão veio de um rascunho/fila
+        queue_item_sync = _from_queue_item
+        if queue_item_sync is None and req.queue_id and client_db is not None:
+            from app.models import EmissionQueue
+
+            queue_item_sync = (
+                db.query(EmissionQueue)
+                .filter(EmissionQueue.id == int(req.queue_id), EmissionQueue.client_id == client_db.id)
+                .first()
+            )
+        if queue_item_sync is not None:
+            now_q = utc_now_naive()
+            if status_nota == "gerada":
+                queue_item_sync.status = "sent"
+                queue_item_sync.invoice_id = invoice_obj.id
+                queue_item_sync.sent_at = now_q
+                queue_item_sync.next_retry_at = None
+                queue_item_sync.last_error = None
+                queue_item_sync.locked_by = None
+                queue_item_sync.locked_at = None
+                queue_item_sync.updated_at = now_q
+                db.commit()
+            elif foi_rejeitada and _from_queue_item is not None:
+                queue_item_sync.status = "failed_permanent"
+                queue_item_sync.attempt_count = int(queue_item_sync.attempt_count or 0) + 1
+                queue_item_sync.last_error = ultimo_erro_envio or "Nota rejeitada pela Sefin/Portal Nacional."
+                queue_item_sync.last_http_status = int(resultado_adn.get("status_code") or 400)
+                queue_item_sync.next_retry_at = None
+                queue_item_sync.locked_by = None
+                queue_item_sync.locked_at = None
+                queue_item_sync.updated_at = now_q
+                db.commit()
+
         return {
             "invoice_id": invoice_obj.id,
+            "queued": False,
+            "queue_id": queue_item_sync.id if queue_item_sync is not None else None,
             "id_dps": id_dps,
             "chave_acesso": chave_gerada,
             "status_nota": status_nota,

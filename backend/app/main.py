@@ -35,6 +35,7 @@ from app.api.routers import (  # noqa: E402
     catalogs,
     tax,
     emission,
+    emission_queue,
     registry,
     batch,
     audit,
@@ -139,6 +140,7 @@ app.include_router(system.router)
 app.include_router(catalogs.router)
 app.include_router(tax.router)
 app.include_router(emission.router)
+app.include_router(emission_queue.router)
 app.include_router(registry.router)
 app.include_router(batch.router)
 app.include_router(audit.router)

@@ -18,6 +18,16 @@ let showingAllNbs = false;
 let showingAllClassTrib = false;
 let showingAllIndOp = false;
 
+let activeDraftQueueId = null;
+let activeDraftIdempotencyKey = null;
+let eqFilterStatus = 'all';
+let eqItemsCache = [];
+let eqStatsCache = { draft: 0, pending_retry: 0, processing: 0, failed_permanent: 0, sent: 0, active_total: 0 };
+let eqCountdownInterval = null;
+let eqNetworkListenersBound = false;
+let lastNetworkQueuedInfo = null;
+const OFFLINE_DRAFTS_STORAGE_KEY = 'nfse_offline_emission_drafts_v1';
+
 const LC116_GROUP_LABELS = {
     '01': '01 — Informática e Tecnologia da Informação',
     '02': '02 — Pesquisas e Desenvolvimento',
@@ -164,7 +174,9 @@ export async function initEmissionPage() {
     // Substitui os <select> nativos por dropdowns próprios (evita seleção
     // acidental no mesmo clique que abre o popup nativo no Linux/GTK).
     enhanceSelects(document.getElementById('page-emission'));
+    bindEmissionQueueNetworkListeners();
     syncEmissionChannelBanner();
+    await syncOfflineLocalDraftsIfOnline();
     await Promise.all([
         loadCatalogOptions(),
         loadSavedCustomersAndServices(),
@@ -1123,6 +1135,268 @@ export async function previewDpsXmlModal() {
     }
 }
 
+function generateIdempotencyKey() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+    }
+    return `idem-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
+}
+
+function readOfflineLocalDrafts() {
+    try {
+        const raw = localStorage.getItem(OFFLINE_DRAFTS_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+    } catch {
+        return [];
+    }
+}
+
+function writeOfflineLocalDrafts(list) {
+    try {
+        localStorage.setItem(OFFLINE_DRAFTS_STORAGE_KEY, JSON.stringify(list || []));
+    } catch {
+        // Ignora indisponibilidade de localStorage
+    }
+}
+
+function saveOfflineLocalFallbackDraft(payload) {
+    const list = readOfflineLocalDrafts();
+    const idem = payload.idempotency_key || generateIdempotencyKey();
+    const entry = {
+        idempotency_key: idem,
+        saved_at: new Date().toISOString(),
+        payload: { ...payload, idempotency_key: idem },
+    };
+    const idx = list.findIndex(item => item.idempotency_key === idem);
+    if (idx >= 0) list[idx] = entry;
+    else list.unshift(entry);
+    writeOfflineLocalDrafts(list.slice(0, 30));
+    return entry;
+}
+
+async function syncOfflineLocalDraftsIfOnline() {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+    const list = readOfflineLocalDrafts();
+    if (!list.length) return 0;
+    const remaining = [];
+    let synced = 0;
+    for (const entry of list) {
+        try {
+            if (!entry?.payload?.client_id) continue;
+            await api('/emission-queue/drafts', 'POST', entry.payload);
+            synced += 1;
+        } catch {
+            remaining.push(entry);
+        }
+    }
+    writeOfflineLocalDrafts(remaining);
+    if (synced > 0) {
+        completeTaskToast(
+            'Rascunhos sincronizados',
+            `${synced} rascunho(s) salvo(s) offline enviado(s) para Rascunhos & Fila.`,
+            4000
+        );
+    }
+    return synced;
+}
+
+function bindEmissionQueueNetworkListeners() {
+    if (eqNetworkListenersBound) return;
+    eqNetworkListenersBound = true;
+    window.addEventListener('online', async () => {
+        renderEmissionContextBanner();
+        await syncOfflineLocalDraftsIfOnline();
+        await loadFilaContingencia();
+    });
+    window.addEventListener('offline', () => {
+        renderEmissionContextBanner();
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && document.getElementById('page-emission')) {
+            updateCountdownDisplays();
+            loadFilaContingencia();
+        }
+    });
+}
+
+function formatCountdownMs(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return '00:00';
+    const totalSec = Math.ceil(ms / 1000);
+    const min = Math.floor(totalSec / 60);
+    const sec = totalSec % 60;
+    return `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+function startQueueCountdownLoop() {
+    if (eqCountdownInterval) return;
+    eqCountdownInterval = window.setInterval(() => {
+        if (!document.getElementById('page-emission')) {
+            window.clearInterval(eqCountdownInterval);
+            eqCountdownInterval = null;
+            return;
+        }
+        updateCountdownDisplays();
+    }, 1000);
+}
+
+function updateCountdownDisplays() {
+    const now = Date.now();
+    document.querySelectorAll('[data-next-retry-iso]').forEach(el => {
+        const iso = el.getAttribute('data-next-retry-iso');
+        if (!iso) return;
+        const target = Date.parse(iso);
+        if (!Number.isFinite(target)) return;
+        const diff = target - now;
+        el.textContent = diff > 0 ? formatCountdownMs(diff) : 'em breve';
+    });
+}
+
+function renderEmissionContextBanner() {
+    const banner = document.getElementById('em-queue-context-banner');
+    if (!banner) return;
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const pendingCount = Number(eqStatsCache.pending_retry || 0);
+    const offlineLocalCount = readOfflineLocalDrafts().length;
+
+    if (isOffline) {
+        banner.style.display = 'flex';
+        banner.className = 'emission-context-banner is-amber';
+        banner.innerHTML = `
+            <div class="emission-context-banner__text">
+                <strong>Conexão offline</strong> — Você pode continuar preenchendo ou salvar como rascunho; ao voltar a internet, sincronizamos automaticamente.${offlineLocalCount ? ` (${offlineLocalCount} salvo(s) localmente)` : ''}
+            </div>
+            <div class="emission-context-banner__actions">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.switchEmissionTab('fila')">Ver Fila</button>
+            </div>
+        `;
+        return;
+    }
+
+    if (activeDraftQueueId) {
+        banner.style.display = 'flex';
+        banner.className = 'emission-context-banner is-accent';
+        banner.innerHTML = `
+            <div class="emission-context-banner__text">
+                <strong>Editando rascunho #${Number(activeDraftQueueId)}</strong> — Clique em "Emitir NFS-e Agora" para transmitir ou "Salvar Rascunho" para atualizar.
+            </div>
+            <div class="emission-context-banner__actions">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.discardActiveDraftEdit()">Descartar edição</button>
+            </div>
+        `;
+        return;
+    }
+
+    if (pendingCount > 0) {
+        banner.style.display = 'flex';
+        banner.className = 'emission-context-banner is-amber';
+        banner.innerHTML = `
+            <div class="emission-context-banner__text">
+                <strong>${pendingCount} nota(s) aguardando reenvio automático</strong> na fila após instabilidade de rede/SEFIN.
+            </div>
+            <div class="emission-context-banner__actions">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.retryAllEmissionQueue()">Reenviar agora</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.switchEmissionTab('fila')">Ver Fila (${pendingCount})</button>
+            </div>
+        `;
+        return;
+    }
+
+    banner.style.display = 'none';
+    banner.innerHTML = '';
+}
+
+function renderNetworkRetryBanner(info) {
+    const box = document.getElementById('em-network-retry-banner');
+    if (!box) return;
+    lastNetworkQueuedInfo = info || null;
+    if (!info) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+    }
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    const title = isOffline
+        ? 'Sem conexão com a internet — nota salva na fila'
+        : 'Instabilidade na SEFIN/ADN — nota salva para reenvio automático';
+    const attemptText = info.attempt_count
+        ? ` (tentativa ${Number(info.attempt_count)} de ${Number(info.max_attempts || 10)})`
+        : '';
+    const countdownHtml = info.next_retry_at
+        ? `Próxima tentativa automática em <span class="eq-countdown" data-next-retry-iso="${escapeAttr(info.next_retry_at)}">${formatCountdownMs(Date.parse(info.next_retry_at) - Date.now())}</span>${attemptText}. Seus dados estão seguros.`
+        : 'Seus dados foram preservados com segurança na fila.';
+    const safeQueueId = Number(info.queue_id || 0);
+    box.style.display = 'block';
+    box.innerHTML = `
+        <div class="emission-network-alert__title">${escapeHtml(title)}</div>
+        <div>${countdownHtml}</div>
+        ${info.ultimo_erro_envio ? `<div class="eq-meta-sub">${escapeHtml(info.ultimo_erro_envio)}</div>` : ''}
+        <div class="emission-network-alert__actions">
+            ${safeQueueId ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.retryEmissionQueueItem(${safeQueueId})">Reenviar agora</button>` : ''}
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.switchEmissionTab('fila')">Editar / Ver fila</button>
+        </div>
+    `;
+    if (info.next_retry_at) startQueueCountdownLoop();
+}
+
+export function discardActiveDraftEdit() {
+    activeDraftQueueId = null;
+    activeDraftIdempotencyKey = null;
+    const hint = document.getElementById('em-draft-saved-hint');
+    if (hint) {
+        hint.style.display = 'none';
+        hint.innerHTML = '';
+    }
+    renderEmissionContextBanner();
+}
+
+export async function saveEmissionDraft() {
+    const clientId = state.getGlobalClientId();
+    if (!clientId) {
+        await uiAlert({
+            title: 'Empresa não selecionada',
+            message: 'Selecione a empresa Prestadora no seletor do topo da página antes de salvar o rascunho.',
+            variant: 'warning',
+        });
+        return;
+    }
+    const transmitir = document.getElementById('em-transmitir')?.checked ?? true;
+    const payload = buildEmissionRequestPayload(transmitir);
+    if (!activeDraftIdempotencyKey) activeDraftIdempotencyKey = generateIdempotencyKey();
+    payload.idempotency_key = activeDraftIdempotencyKey;
+
+    try {
+        let saved;
+        if (activeDraftQueueId) {
+            saved = await api(`/emission-queue/${activeDraftQueueId}`, 'PUT', payload);
+        } else {
+            saved = await api('/emission-queue/drafts', 'POST', payload);
+            activeDraftQueueId = saved.id;
+        }
+        const nowStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        const hint = document.getElementById('em-draft-saved-hint');
+        if (hint) {
+            hint.style.display = 'flex';
+            hint.innerHTML = `
+                <span>Rascunho #${Number(saved.id)} salvo às ${nowStr}</span>
+                <button type="button" onclick="App.switchEmissionTab('fila')">Ir para Rascunhos &amp; Fila</button>
+            `;
+        }
+        completeTaskToast('Rascunho salvo', `Rascunho #${saved.id} salvo sem limpar o formulário.`, 3500);
+        renderEmissionContextBanner();
+        await loadFilaContingencia();
+    } catch (e) {
+        const isNetErr = (typeof navigator !== 'undefined' && navigator.onLine === false) || e instanceof TypeError || /failed to fetch|network/i.test(String(e?.message || ''));
+        if (isNetErr) {
+            saveOfflineLocalFallbackDraft(payload);
+            completeTaskToast('Rascunho salvo localmente', 'Sem conexão agora — sincronizaremos assim que a internet voltar.', 4500);
+            renderEmissionContextBanner();
+            return;
+        }
+        await uiAlert({ title: 'Erro ao salvar rascunho', message: e.message, variant: 'error' });
+    }
+}
+
 export async function submitEmitirDps() {
     const clientId = state.getGlobalClientId();
     if (!clientId) {
@@ -1131,6 +1405,14 @@ export async function submitEmitirDps() {
     }
     const transmitir = document.getElementById('em-transmitir')?.checked ?? true;
     const viaPortalMode = isSelectedClientPortalMode();
+    if (!activeDraftIdempotencyKey) activeDraftIdempotencyKey = generateIdempotencyKey();
+    const payload = buildEmissionRequestPayload(transmitir);
+    payload.queue_on_network_error = true;
+    payload.idempotency_key = activeDraftIdempotencyKey;
+    if (activeDraftQueueId) payload.queue_id = activeDraftQueueId;
+
+    renderNetworkRetryBanner(null);
+
     try {
         showTaskToast(
             'Emitindo NFS-e',
@@ -1139,11 +1421,20 @@ export async function submitEmitirDps() {
                 : 'Assinando DPS v1.01, validando XSD e transmitindo ao ADN...',
             { autoProgress: true }
         );
-        const payload = buildEmissionRequestPayload(transmitir);
         const res = await api('/adn/dps/emitir', 'POST', payload);
-        completeTaskToast('DPS Processada', 'Emissão processada com sucesso!', 4500);
         await loadFilaContingencia();
+
+        if (res.queued) {
+            activeDraftQueueId = res.queue_id || activeDraftQueueId;
+            failTaskToast('Salva para reenvio automático', 'Instabilidade detectada — nota protegida na fila.');
+            renderNetworkRetryBanner(res);
+            renderEmissionContextBanner();
+            return;
+        }
+
+        completeTaskToast('DPS Processada', 'Emissão processada com sucesso!', 4500);
         if (res.status_nota === 'gerada') {
+            discardActiveDraftEdit();
             const viaPortal = res.canal_emissao === 'portal_nacional';
             await uiAlert({
                 title: 'NFS-e Autorizada!',
@@ -1161,15 +1452,7 @@ export async function submitEmitirDps() {
                 variant: 'error',
             });
         } else if (res.status_nota === 'fila_contingencia') {
-            await uiAlert({
-                title: 'Salva na Fila de Contingência',
-                message: res.ultimo_erro_envio
-                    ? `Nota validada e salva na Fila de Contingência. Motivo: ${res.ultimo_erro_envio}`
-                    : 'Nota validada e salva na Fila de Contingência para envio posterior.',
-                infoBadge: `ID DPS: ${res.id_dps}`,
-                infoMono: true,
-                variant: 'warning',
-            });
+            renderNetworkRetryBanner(res);
         } else {
             await uiAlert({
                 title: 'DPS Validada Offline',
@@ -1180,8 +1463,257 @@ export async function submitEmitirDps() {
             });
         }
     } catch (e) {
+        const isNetErr = (typeof navigator !== 'undefined' && navigator.onLine === false) || e instanceof TypeError || /failed to fetch|network/i.test(String(e?.message || ''));
+        if (isNetErr) {
+            saveOfflineLocalFallbackDraft(payload);
+            failTaskToast('Sem conexão — rascunho protegido', 'Dados salvos localmente; reenvie quando a internet voltar.');
+            renderNetworkRetryBanner({
+                queue_id: 0,
+                ultimo_erro_envio: 'Não foi possível alcançar o servidor no momento. O rascunho foi salvo localmente neste dispositivo.',
+            });
+            renderEmissionContextBanner();
+            return;
+        }
         failTaskToast('Erro na Emissão', e.message);
         await uiAlert({ title: 'Erro na emissão da DPS', message: e.message, variant: 'error' });
+    }
+}
+
+const EQ_STATUS_META = {
+    draft: { label: 'Rascunho', cls: 'queue-status--draft' },
+    pending_retry: { label: 'Aguardando reenvio', cls: 'queue-status--pending_retry' },
+    processing: { label: 'Enviando...', cls: 'queue-status--processing' },
+    failed_permanent: { label: 'Falha definitiva', cls: 'queue-status--failed_permanent' },
+    sent: { label: 'Emitida', cls: 'queue-status--sent' },
+};
+
+function renderEmissionQueueTable() {
+    const tbody = document.getElementById('eq-table-body');
+    if (!tbody) return;
+    const filtered = eqFilterStatus === 'all'
+        ? eqItemsCache
+        : eqItemsCache.filter(it => it.status === eqFilterStatus);
+
+    const retryAllBtn = document.getElementById('btn-eq-retry-all');
+    const pendingCount = Number(eqStatsCache.pending_retry || 0);
+    if (retryAllBtn) {
+        retryAllBtn.disabled = pendingCount === 0;
+        retryAllBtn.textContent = pendingCount > 0 ? `Reenviar Todas Pendentes (${pendingCount})` : 'Reenviar Todas Pendentes';
+    }
+
+    const summaryEl = document.getElementById('eq-summary-text');
+    if (summaryEl) {
+        const parts = [];
+        if (pendingCount) parts.push(`${pendingCount} aguardando reenvio`);
+        if (eqStatsCache.draft) parts.push(`${eqStatsCache.draft} rascunho(s)`);
+        if (eqStatsCache.failed_permanent) parts.push(`${eqStatsCache.failed_permanent} falha(s) definitiva(s)`);
+        summaryEl.textContent = parts.length
+            ? `${parts.join(' · ')} · Reenvio automático ativo em segundo plano.`
+            : 'Nenhum rascunho ou nota pendente. Em caso de queda de internet, a nota aparece aqui automaticamente.';
+    }
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text3); padding:24px;">Nenhum item encontrado para este filtro.</td></tr>`;
+        return;
+    }
+
+    let hasCountdown = false;
+    tbody.innerHTML = filtered.map(it => {
+        const safeId = Number(it.id) || 0;
+        const meta = EQ_STATUS_META[it.status] || { label: it.status || '-', cls: 'queue-status--draft' };
+        const ambLabel = it.ambiente === 'producao' ? 'Prod' : 'Homolog';
+        const chanLabel = it.channel === 'portal_mei' ? 'Portal MEI' : 'ADN v1.01';
+        let diagHtml = '';
+        if (it.status === 'pending_retry') {
+            hasCountdown = true;
+            const cd = it.next_retry_at
+                ? `<span class="eq-countdown" data-next-retry-iso="${escapeAttr(it.next_retry_at)}">${formatCountdownMs(Date.parse(it.next_retry_at) - Date.now())}</span>`
+                : 'em breve';
+            diagHtml = `<div>Próxima tentativa em ${cd} · tent. ${Number(it.attempt_count || 0)}/${Number(it.max_attempts || 10)}</div>`;
+            if (it.last_error) diagHtml += `<div class="eq-meta-sub">${escapeHtml(it.last_error)}</div>`;
+        } else if (it.status === 'failed_permanent') {
+            diagHtml = `<div style="color:var(--red-text); font-weight:600;">${escapeHtml(it.last_error || 'Falha definitiva — revise e retome no formulário.')}</div>`;
+        } else if (it.status === 'sent') {
+            diagHtml = it.chave_acesso
+                ? `<div style="font-family:var(--mono); font-size:11.5px;">Chave: ${escapeHtml(it.chave_acesso)}</div>`
+                : '<div>NFS-e autorizada com sucesso.</div>';
+        } else if (it.status === 'processing') {
+            diagHtml = '<div>Transmitindo ao ambiente nacional...</div>';
+        } else {
+            diagHtml = `<div class="eq-meta-sub">Rascunho pronto para retomar ou emitir.</div>`;
+        }
+
+        const canResume = it.status === 'draft' || it.status === 'pending_retry' || it.status === 'failed_permanent';
+        const canRetry = it.status === 'draft' || it.status === 'pending_retry' || it.status === 'failed_permanent';
+        const canDelete = it.status !== 'processing' && it.status !== 'sent';
+
+        return `
+            <tr>
+              <td data-label="Tomador &amp; Serviço">
+                <div style="font-weight:600;">${escapeHtml(it.tomador_nome || it.tomador_documento || 'Sem tomador informado')}</div>
+                <div class="eq-meta-sub">${escapeHtml(it.descricao_resumo || 'Serviço sem descrição')} · <span class="badge" style="padding:1px 6px; font-size:10px;">${escapeHtml(chanLabel)}</span> <span class="badge" style="padding:1px 6px; font-size:10px;">${escapeHtml(ambLabel)}</span></div>
+              </td>
+              <td data-label="Valor" class="tbl-cell-chip--value" style="font-weight:600; font-variant-numeric:tabular-nums;">${fmtBRL(it.valor_servicos || 0)}</td>
+              <td data-label="Status">
+                <span class="queue-status ${meta.cls}"><span class="queue-status__dot"></span>${escapeHtml(meta.label)}</span>
+              </td>
+              <td data-label="Diagnóstico" class="tbl-cell--stack" style="font-size:12px;">${diagHtml}</td>
+              <td data-label="Ações" class="tbl-cell--actions">
+                <div class="table-actions-inline">
+                  ${canResume ? `<button type="button" class="btn btn-secondary btn-sm" onclick="App.resumeEmissionQueueItem(${safeId})">Retomar</button>` : ''}
+                  ${canRetry ? `<button type="button" class="btn btn-primary btn-sm" onclick="App.retryEmissionQueueItem(${safeId})">Reenviar agora</button>` : ''}
+                  ${canDelete ? `<button type="button" class="btn btn-secondary btn-sm btn-action-danger" onclick="App.deleteEmissionQueueItem(${safeId})" title="Excluir item da fila">Excluir</button>` : ''}
+                </div>
+              </td>
+            </tr>
+        `;
+    }).join('');
+
+    if (hasCountdown) startQueueCountdownLoop();
+}
+
+export function setEmissionQueueFilter(status) {
+    eqFilterStatus = status || 'all';
+    document.querySelectorAll('.queue-chip[data-eq-filter]').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-eq-filter') === eqFilterStatus);
+    });
+    renderEmissionQueueTable();
+}
+
+export async function resumeEmissionQueueItem(queueId) {
+    try {
+        const item = await api(`/emission-queue/${queueId}`);
+        const p = item.payload || {};
+        const tom = p.tomador || {};
+        const end = tom.endereco || {};
+        const srv = p.servico || {};
+
+        const setVal = (id, val) => {
+            const el = document.getElementById(id);
+            if (el && val !== undefined && val !== null) el.value = String(val);
+        };
+        const setChk = (id, val) => {
+            const el = document.getElementById(id);
+            if (el && val !== undefined && val !== null) el.checked = Boolean(val);
+        };
+
+        setVal('em-tomador-doc', tom.documento ? formatCnpj(tom.documento) : '');
+        setVal('em-tomador-nome', tom.razao_social || tom.nome || '');
+        setVal('em-tomador-email', tom.email || p.email_destinatario || '');
+        setVal('em-tomador-cep', end.cep ? formatCep(end.cep) : '');
+        setVal('em-tomador-logradouro', end.logradouro || '');
+        setVal('em-tomador-numero', end.numero || '');
+        setVal('em-tomador-bairro', end.bairro || '');
+        setVal('em-tomador-complemento', end.complemento || '');
+        setVal('em-tomador-ibge', end.codigo_municipio || '3201308');
+
+        if (end.logradouro || end.cep || end.bairro) {
+            const extraDet = document.getElementById('em-tomador-extra-details');
+            if (extraDet) extraDet.open = true;
+        }
+
+        if (srv.cTribNac) {
+            setVal('em-ctribnac', srv.cTribNac);
+            await onChangeCTribNac(srv.cTribNac);
+        }
+        if (srv.cNBS) setVal('em-cnbs', srv.cNBS);
+        if (srv.cClassTrib) setVal('em-cclasstrib', srv.cClassTrib);
+        if (srv.indop) setVal('em-cindop', srv.indop);
+        setVal('em-descricao', srv.descricao || '');
+        setVal('em-valor', srv.valor ?? srv.valor_servicos ?? '');
+        setVal('em-aliq-iss', srv.aliquota_iss ?? '2');
+        setChk('em-iss-retido', srv.iss_retido);
+        setChk('em-reter-federais', srv.reter_federais);
+        setVal('em-ambiente', p.ambiente || item.ambiente || 'homologacao');
+        setVal('em-serie', p.serie_dps || item.serie_dps || '900');
+        setChk('em-transmitir', p.transmitir !== false);
+        setChk('em-enviar-email', p.enviar_email);
+
+        if (srv.imovel) {
+            const refDet = document.getElementById('em-reforma-details');
+            if (refDet) refDet.open = true;
+        }
+
+        activeDraftQueueId = item.id;
+        activeDraftIdempotencyKey = item.idempotency_key || generateIdempotencyKey();
+        enhanceSelects(document.getElementById('page-emission'));
+        recalculateEmissionPreview();
+        renderEmissionContextBanner();
+        switchEmissionTab('emitir');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        completeTaskToast('Rascunho retomado', `Dados do item #${item.id} carregados no formulário.`, 3000);
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao retomar rascunho', message: e.message, variant: 'error' });
+    }
+}
+
+export async function retryEmissionQueueItem(queueId) {
+    try {
+        showTaskToast('Reenviando Nota', `Transmitindo item #${queueId}...`, { autoProgress: true });
+        const res = await api(`/emission-queue/${queueId}/retry`, 'POST');
+        await loadFilaContingencia();
+        if (res.sucesso) {
+            if (activeDraftQueueId === queueId) discardActiveDraftEdit();
+            renderNetworkRetryBanner(null);
+            completeTaskToast('NFS-e Autorizada!', res.reconciled ? 'Nota já estava autorizada na Sefin e foi sincronizada.' : 'Nota transmitida e autorizada com sucesso!', 4500);
+        } else {
+            const st = res.item?.status;
+            const errMsg = res.item?.last_error || 'Falha ao retransmitir nota.';
+            if (st === 'pending_retry') {
+                failTaskToast('Reenvio reagendado', 'Nova tentativa automática agendada.');
+                renderNetworkRetryBanner({
+                    queue_id: res.item.id,
+                    next_retry_at: res.item.next_retry_at,
+                    attempt_count: res.item.attempt_count,
+                    max_attempts: res.item.max_attempts,
+                    ultimo_erro_envio: errMsg,
+                });
+            } else {
+                failTaskToast('Falha definitiva', errMsg);
+                await uiAlert({ title: 'Não foi possível transmitir', message: errMsg, variant: 'error' });
+            }
+        }
+    } catch (e) {
+        failTaskToast('Erro ao reenviar', e.message);
+        await uiAlert({ title: 'Erro ao reenviar item', message: e.message, variant: 'error' });
+    }
+}
+
+export async function retryAllEmissionQueue() {
+    const clientId = state.getGlobalClientId();
+    const qs = clientId ? `?client_id=${clientId}` : '';
+    try {
+        showTaskToast('Reenviando Pendências', 'Transmitindo notas pendentes na fila...', { autoProgress: true });
+        const res = await api(`/emission-queue/retry-all${qs}`, 'POST');
+        await loadFilaContingencia();
+        completeTaskToast(
+            'Reenvio Concluído',
+            `${res.autorizadas} autorizada(s), ${res.falhas} ainda pendente(s)/com falha.`,
+            4500
+        );
+    } catch (e) {
+        failTaskToast('Erro ao reenviar fila', e.message);
+        await uiAlert({ title: 'Erro ao reenviar pendentes', message: e.message, variant: 'error' });
+    }
+}
+
+export async function deleteEmissionQueueItem(queueId) {
+    const confirmed = await uiConfirm({
+        title: 'Excluir Item da Fila',
+        message: 'Remover este rascunho/item pendente permanentemente?',
+        confirmText: 'Sim, Excluir',
+        variant: 'danger',
+        icon: 'trash',
+    });
+    if (!confirmed) return;
+    try {
+        await api(`/emission-queue/${queueId}`, 'DELETE');
+        if (activeDraftQueueId === queueId) discardActiveDraftEdit();
+        if (lastNetworkQueuedInfo?.queue_id === queueId) renderNetworkRetryBanner(null);
+        await loadFilaContingencia();
+        completeTaskToast('Item removido', 'Rascunho/item removido da fila.', 3000);
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao excluir item', message: e.message, variant: 'error' });
     }
 }
 
@@ -1189,29 +1721,47 @@ export async function loadFilaContingencia() {
     const clientId = state.getGlobalClientId();
     const qs = clientId ? `?client_id=${clientId}` : '';
     try {
-        const items = await api(`/adn/fila${qs}`);
+        const [eqListRes, eqStatsRes, legacyItems] = await Promise.all([
+            api(`/emission-queue${qs}`),
+            api(`/emission-queue/stats${qs}`),
+            api(`/adn/fila${qs}`).catch(() => []),
+        ]);
+        eqItemsCache = Array.isArray(eqListRes?.items) ? eqListRes.items : [];
+        eqStatsCache = eqStatsRes || { draft: 0, pending_retry: 0, processing: 0, failed_permanent: 0, sent: 0, active_total: 0 };
+
+        const legacyArr = Array.isArray(legacyItems) ? legacyItems : [];
+        const totalBadge = Number(eqStatsCache.active_total || 0) + legacyArr.length;
         const badge = document.getElementById('fila-badge');
-        if (badge) badge.innerText = String(items.length);
+        if (badge) {
+            badge.innerText = String(totalBadge);
+            badge.classList.toggle('is-amber-tonal', Number(eqStatsCache.pending_retry || 0) > 0 || legacyArr.length > 0);
+        }
+
+        renderEmissionQueueTable();
+        renderEmissionContextBanner();
+
+        const legacyCard = document.getElementById('legacy-fila-card');
+        if (legacyCard) legacyCard.style.display = legacyArr.length > 0 ? 'block' : 'none';
 
         const tbody = document.getElementById('fila-table-body');
         if (!tbody) return;
 
-        if (items.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text3); padding:24px;">Nenhuma nota pendente na fila de contingência.</td></tr>`;
+        if (legacyArr.length === 0) {
+            tbody.innerHTML = '';
             return;
         }
 
-        tbody.innerHTML = items.map(i => {
+        tbody.innerHTML = legacyArr.map(i => {
             const safeStatusClass = String(i.status || '').replace(/[^a-zA-Z0-9_-]/g, '');
             const safeId = Number(i.id) || 0;
             return `
             <tr>
-              <td style="font-family:var(--mono); font-size:12px;">#${escapeHtml(i.numero)} (${escapeHtml(i.id_dps || i.chave)})</td>
-              <td>${escapeHtml(i.tomador_nome || i.tomador_documento || '-')}</td>
-              <td style="font-weight:600;">${fmtBRL(i.valor)}</td>
-              <td><span class="status-badge status-${safeStatusClass}">${escapeHtml(i.status)}</span></td>
-              <td style="font-size:11.5px; color:var(--text3);">${Number(i.tentativas_envio || 0)} tent. — ${escapeHtml(i.ultimo_erro_envio || 'Pronta para envio')}</td>
-              <td>
+              <td data-label="ID / DPS" style="font-family:var(--mono); font-size:12px;">#${escapeHtml(i.numero)} (${escapeHtml(i.id_dps || i.chave)})</td>
+              <td data-label="Tomador">${escapeHtml(i.tomador_nome || i.tomador_documento || '-')}</td>
+              <td data-label="Valor" class="tbl-cell-chip--value" style="font-weight:600;">${fmtBRL(i.valor)}</td>
+              <td data-label="Status"><span class="status-badge status-${safeStatusClass}">${escapeHtml(i.status)}</span></td>
+              <td data-label="Diagnóstico" class="tbl-cell--stack" style="font-size:11.5px; color:var(--text3);">${Number(i.tentativas_envio || 0)} tent. — ${escapeHtml(i.ultimo_erro_envio || 'Pronta para envio')}</td>
+              <td data-label="Ações" class="tbl-cell--actions">
                 <div class="table-actions-inline">
                   <button type="button" class="btn btn-secondary btn-sm" onclick="App.reenviarFilaContingencia([${safeId}])">Transmitir Agora</button>
                   <button type="button" class="btn btn-secondary btn-sm btn-action-danger" onclick="App.cancelarItemFila(${safeId})" title="Cancelar e remover da fila">Cancelar</button>

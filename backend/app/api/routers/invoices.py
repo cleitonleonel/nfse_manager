@@ -328,6 +328,12 @@ def _delete_invoices_by_ids(db: Session, invoice_ids: List[int]) -> int:
         {BatchImportItem.invoice_id: None},
         synchronize_session=False,
     )
+    from app.models import EmissionQueue
+
+    db.query(EmissionQueue).filter(EmissionQueue.invoice_id.in_(invoice_ids)).update(
+        {EmissionQueue.invoice_id: None},
+        synchronize_session=False,
+    )
     deleted_count = (
         db.query(Invoice)
         .filter(Invoice.id.in_(invoice_ids))

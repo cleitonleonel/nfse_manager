@@ -601,13 +601,20 @@ def delete_client(
         "arquivos_removidos": info_remocao["arquivos_removidos"],
     }
 
-    # 2. Desvincular e limpar lotes de importação associados (integridade FK PostgreSQL)
+    # 2. Desvincular e limpar lotes de importação e fila de emissão associados (integridade FK PostgreSQL)
+    from app.models import EmissionQueue
+
     inv_ids = [inv.id for inv in invoices if inv.id is not None]
     if inv_ids:
         db.query(BatchImportItem).filter(BatchImportItem.invoice_id.in_(inv_ids)).update(
             {BatchImportItem.invoice_id: None},
             synchronize_session=False,
         )
+        db.query(EmissionQueue).filter(EmissionQueue.invoice_id.in_(inv_ids)).update(
+            {EmissionQueue.invoice_id: None},
+            synchronize_session=False,
+        )
+    db.query(EmissionQueue).filter(EmissionQueue.client_id == client_id).delete(synchronize_session=False)
     batch_ids = [b[0] for b in db.query(BatchImport.id).filter(BatchImport.client_id == client_id).all()]
     if batch_ids:
         db.query(BatchImportItem).filter(BatchImportItem.batch_id.in_(batch_ids)).delete(synchronize_session=False)

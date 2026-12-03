@@ -539,6 +539,9 @@ class EmitirDpsRequest(BaseModel):
     transmitir: bool = True
     enviar_email: bool = False
     email_destinatario: Optional[str] = None
+    queue_on_network_error: bool = False
+    queue_id: Optional[int] = None
+    idempotency_key: Optional[str] = None
 
 
 class EmitirDpsLoteItemRequest(BaseModel):

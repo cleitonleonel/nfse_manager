@@ -197,6 +197,17 @@ class SchedulerService:
                 }
 
             cls._is_leader = True
+
+            # 1. Processa fila explícita de emissão individual (`emission_queue`)
+            from app.services.emission_queue_service import EmissionQueueService
+
+            eq_res = await EmissionQueueService.run_worker_cycle(
+                db=db,
+                owner=cls._get_owner_id(),
+            )
+            db.rollback()
+
+            # 2. Processa fila legada de contingência (`Invoice.status == 'fila_contingencia'`)
             rows = (
                 db.query(Invoice.id)
                 .filter(
@@ -212,10 +223,11 @@ class SchedulerService:
             if not ids_elegiveis:
                 cls._last_run_at = datetime.datetime.now(datetime.UTC).isoformat()
                 res_empty = {
-                    "total_processadas": 0,
-                    "autorizadas": 0,
-                    "falhas": 0,
+                    "total_processadas": eq_res.get("total_processadas", 0),
+                    "autorizadas": eq_res.get("autorizadas", 0),
+                    "falhas": eq_res.get("falhas", 0),
                     "emails_enviados": 0,
+                    "emission_queue": eq_res,
                 }
                 cls._last_result = res_empty
                 return res_empty
@@ -252,11 +264,12 @@ class SchedulerService:
             db.rollback()
 
             res_final = {
-                "total_processadas": res_reenvio.get("total_processadas", 0),
-                "autorizadas": res_reenvio.get("autorizadas", 0),
-                "falhas": res_reenvio.get("falhas", 0),
+                "total_processadas": res_reenvio.get("total_processadas", 0) + eq_res.get("total_processadas", 0),
+                "autorizadas": res_reenvio.get("autorizadas", 0) + eq_res.get("autorizadas", 0),
+                "falhas": res_reenvio.get("falhas", 0) + eq_res.get("falhas", 0),
                 "emails_enviados": emails_enviados,
                 "resultados": res_reenvio.get("resultados", []),
+                "emission_queue": eq_res,
             }
             cls._last_run_at = datetime.datetime.now(datetime.UTC).isoformat()
             cls._last_result = res_final
