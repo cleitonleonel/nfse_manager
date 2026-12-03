@@ -330,6 +330,10 @@ function renderInvoiceRow(i, fmt) {
             <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
             E-mail
         </button>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="window.App.shareInvoiceWhatsApp(this.dataset); return false;" data-numero="${escapeAttr(i.numero || '')}" data-valor="${escapeAttr(String(i.valor ?? 0))}" data-tomador="${escapeAttr(i.tomador_nome || '')}" data-chave="${escapeAttr(i.chave || '')}" data-data="${escapeAttr(i.data_emissao || '')}" title="Compartilhar resumo da NFS-e no WhatsApp">
+            <svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+            WhatsApp
+        </button>
     `;
     if (i.status !== 'cancelada' && i.chave && i.chave.length === 50) {
         actions += `
@@ -769,6 +773,89 @@ export async function downloadCompetenciaReport(fmt = 'xlsx') {
     } catch (e) {
         await uiAlert({ title: 'Erro ao exportar relatório', message: e.message, variant: 'error' });
     }
+}
+
+export async function downloadAccountantPackage() {
+    const monthInput = document.getElementById('comp-month');
+    const competencia = monthInput?.value || new Date().toISOString().slice(0, 7);
+    const clientId = state.getGlobalClientId();
+    const qs = new URLSearchParams({ competencia });
+    if (clientId) qs.set('client_id', String(clientId));
+
+    try {
+        showTaskToast('Pacote do Contador', `Montando ZIP da competência ${competencia}...`, { autoProgress: true });
+        const res = await authFetch(`/api/reports/accountant-package?${qs.toString()}`);
+        if (!res.ok) throw new Error(await res.text());
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `pacote_contador_${competencia}.zip`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        completeTaskToast('Pacote do Contador pronto', `ZIP da competência ${competencia} baixado com XMLs, PDFs e Conferência.`, 4000);
+    } catch (e) {
+        failTaskToast('Erro no Pacote do Contador', e.message);
+        await uiAlert({ title: 'Erro ao gerar Pacote do Contador', message: e.message, variant: 'error' });
+    }
+}
+
+export async function emailAccountantPackage() {
+    const monthInput = document.getElementById('comp-month');
+    const competencia = monthInput?.value || new Date().toISOString().slice(0, 7);
+    const clientId = state.getGlobalClientId();
+    const dest = await uiPrompt({
+        title: `Enviar Pacote do Contador (${competencia})`,
+        message: 'Informe o e-mail do contador para receber o ZIP com todos os XMLs, PDFs e Conferência Mensal:',
+        placeholder: 'contador@escritorio.com.br',
+        confirmText: 'Enviar Pacote',
+    });
+    if (!dest || !dest.trim()) return;
+
+    try {
+        showTaskToast('Enviando ao Contador', `Gerando e enviando pacote ${competencia} para ${dest.trim()}...`, { autoProgress: true });
+        const res = await api('/reports/accountant-package/email', 'POST', {
+            competencia,
+            client_id: clientId ? parseInt(clientId, 10) : null,
+            destinatario: dest.trim(),
+        });
+        completeTaskToast(
+            'Pacote Enviado!',
+            `Enviado para ${res.destinatario} (${res.resumo?.xml_count || 0} XMLs e ${res.resumo?.pdf_count || 0} PDFs).`,
+            4500
+        );
+    } catch (e) {
+        failTaskToast('Erro ao enviar pacote', e.message);
+        await uiAlert({ title: 'Erro ao enviar Pacote do Contador', message: e.message, variant: 'error' });
+    }
+}
+
+export function shareInvoiceWhatsApp(dataset = {}) {
+    const numero = dataset.numero || '-';
+    const valorNum = Number(dataset.valor || 0);
+    const valorFmt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number.isFinite(valorNum) ? valorNum : 0);
+    const tomador = dataset.tomador || '';
+    const chave = dataset.chave || '';
+    const dataStr = dataset.data ? String(dataset.data).slice(0, 10) : '';
+
+    const lines = [
+        `Olá${tomador ? `, ${tomador}` : ''}! Seguem os dados da sua NFS-e:`,
+        `• Nota Fiscal nº: ${numero}`,
+        `• Valor: ${valorFmt}`,
+    ];
+    if (dataStr) lines.push(`• Emissão: ${dataStr}`);
+    if (chave) lines.push(`• Chave de Acesso: ${chave}`);
+    lines.push('', 'Anexe o PDF (DANFSe) nesta conversa.');
+
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
+    if (window.App && typeof window.App.openReleaseUrl === 'function' && window.__TAURI__) {
+        window.App.openReleaseUrl(waUrl);
+    } else {
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+    }
+    completeTaskToast('WhatsApp aberto', 'Mensagem pronta preenchida! Se precisar, clique em PDF para anexar o DANFSe.', 3500);
 }
 
 export async function refreshLocalMirrorBar() {

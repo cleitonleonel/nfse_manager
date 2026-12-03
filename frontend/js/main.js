@@ -3,10 +3,10 @@ import { state } from './core/state.js';
 import { maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, syncThemeMenuLabel, toggleDropdownMenu, closeAllDropdowns, initResponsiveTablesObserver, initSidebarState, toggleSidebar, hideTaskToast, uiConfirm, uiAlert, completeTaskToast, viewDanfseModal, closeDanfseModal, danfseZoom } from './core/ui.js';
 import { initCommandPalette, openCommandPalette, closeCommandPalette, onCommandPaletteInput } from './core/command-palette.js';
 import { showPage } from './core/router.js';
-import { loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport, setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues } from './pages/dashboard.js';
+import { loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport, setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues, applyWorkspaceMode, setWorkspaceMode, dismissOnboardingWizard } from './pages/dashboard.js';
 import { loadClients, renderClients, filterClientsTable, editClient, openNewClientModal, switchClientModalTab, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey, toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar, conferirDpsClient } from './pages/clients.js';
-import { loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, updateInvoiceSelectionBar, clearInvoiceSelection, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, cancelSelectedInvoicesBatch, loadCompetenciaReport, downloadCompetenciaReport, refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices, toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth } from './pages/invoices.js';
-import { sendSupportMessage, checkUpdates, initAbout, initHelpPage, switchAboutTab, startUpdateDownload, applyDownloadedUpdate, downloadOfficialInstaller, installTauriSignedUpdate, openReleaseUrl, openDownloadedFolder, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs, downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, downloadDiagnosticsZip, loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig } from './pages/about.js';
+import { loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, updateInvoiceSelectionBar, clearInvoiceSelection, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, cancelSelectedInvoicesBatch, loadCompetenciaReport, downloadCompetenciaReport, downloadAccountantPackage, emailAccountantPackage, shareInvoiceWhatsApp, refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices, toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth } from './pages/invoices.js';
+import { sendSupportMessage, checkUpdates, initAbout, initHelpPage, switchAboutTab, startUpdateDownload, applyDownloadedUpdate, downloadOfficialInstaller, installTauriSignedUpdate, openReleaseUrl, openDownloadedFolder, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs, downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, saveAutoBackupSettings, downloadDiagnosticsZip, loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig } from './pages/about.js';
 import { loadUsers, switchUsersTab, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator, toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser, filterOperatorClientsList, toggleAllOperatorClients, loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage, exportAuditLogs } from './pages/users.js';
 import {
     initEmissionPage, switchEmissionTab, switchCadastrosSubTab, loadSavedCustomersAndServices,
@@ -63,14 +63,14 @@ window.App = {
     
     // Dashboard
     loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport,
-    setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues,
+    setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues, applyWorkspaceMode, setWorkspaceMode, dismissOnboardingWizard,
     
     // Clients
     loadClients, renderClients, filterClientsTable, editClient, openNewClientModal, switchClientModalTab, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey,
     toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar, conferirDpsClient,
     
     // Invoices
-    loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, updateInvoiceSelectionBar, clearInvoiceSelection, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, loadCompetenciaReport, downloadCompetenciaReport,
+    loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, updateInvoiceSelectionBar, clearInvoiceSelection, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, loadCompetenciaReport, downloadCompetenciaReport, downloadAccountantPackage, emailAccountantPackage, shareInvoiceWhatsApp,
     syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, cancelSelectedInvoicesBatch,
     refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices,
     toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth,
@@ -108,7 +108,7 @@ window.App = {
     sendSupportMessage, checkUpdates, startUpdateDownload, applyDownloadedUpdate,
     downloadOfficialInstaller, installTauriSignedUpdate, openReleaseUrl, openDownloadedFolder,
     initAbout, initHelpPage, switchAboutTab, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs,
-    downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, downloadDiagnosticsZip,
+    downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, saveAutoBackupSettings, downloadDiagnosticsZip,
     loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig,
     loadUsers, switchUsersTab, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator,
     toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser,

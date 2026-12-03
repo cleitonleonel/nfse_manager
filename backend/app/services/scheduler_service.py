@@ -207,6 +207,15 @@ class SchedulerService:
             )
             db.rollback()
 
+            # 1b. Verifica backup automático agendado (se habilitado e vencido)
+            try:
+                from app.api.routers.system import run_auto_backup_if_due
+
+                run_auto_backup_if_due(db)
+            except Exception as bkp_exc:
+                db.rollback()
+                logger.warning("Aviso ao verificar backup automático agendado: %s", bkp_exc)
+
             # 2. Processa fila legada de contingência (`Invoice.status == 'fila_contingencia'`)
             rows = (
                 db.query(Invoice.id)

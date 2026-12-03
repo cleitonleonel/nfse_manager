@@ -2,21 +2,26 @@
 
 import csv
 import datetime
+from email.message import EmailMessage
 import io
 import json
 import re
+import zipfile
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 import openpyxl
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.permissions import filter_query_by_allowed_clients
+from app.api.permissions import assert_client_access, filter_query_by_allowed_clients
 from app.api.routers.auth import get_current_user
 from app.constants import DEFAULT_PERIOD, PERIOD_DAYS_MAP
+from app.core.config import resolve_storage_path
 from app.database import get_db
 from app.models import Client, Invoice, User
+from app.services.email_service import EmailService
 
 router = APIRouter(prefix="/api/reports", tags=["reports"], dependencies=[Depends(get_current_user)])
 
@@ -483,3 +488,249 @@ def _build_competencia_pdf(
 
     raw_out = pdf.output()
     return bytes(raw_out) if isinstance(raw_out, (bytes, bytearray)) else str(raw_out).encode("latin-1")
+
+
+class AccountantPackageEmailRequest(BaseModel):
+    competencia: Optional[str] = Field(None, description="Competência YYYY-MM (padrão: mês atual)")
+    client_id: Optional[int] = Field(None, description="ID da empresa prestadora")
+    destinatario: str = Field(..., min_length=5, max_length=254, description="E-mail do contador")
+    mensagem_opcional: Optional[str] = Field(None, max_length=1000)
+
+
+def _safe_zip_member_name(raw_name: str, fallback: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", (raw_name or "").strip())
+    cleaned = cleaned.lstrip(".")
+    return cleaned or fallback
+
+
+def _build_accountant_package_zip(
+    db: Session,
+    current_user: User,
+    competencia: Optional[str],
+    client_id: Optional[int],
+) -> tuple[bytes, str, Dict[str, Any], Optional[Client]]:
+    """Monta o Pacote Mensal do Contador (.zip) com XMLs, PDFs, Conferência PDF/CSV e resumo fiscal."""
+    comp_alvo = (competencia or datetime.datetime.now(datetime.UTC).strftime("%Y-%m")).strip()
+    if not re.match(r"^\d{4}-\d{2}$", comp_alvo):
+        raise HTTPException(status_code=400, detail="Competência inválida. Informe no formato YYYY-MM (ex: 2026-12).")
+
+    if client_id is not None:
+        assert_client_access(db, current_user, client_id, allow_none_for_admin=True)
+
+    query = filter_query_by_allowed_clients(
+        db.query(Invoice),
+        Invoice.client_id,
+        db,
+        current_user,
+        client_id=client_id,
+    )
+    todas = query.order_by(Invoice.data_emissao.asc()).all()
+    notas = [n for n in todas if _nota_competencia(n) == comp_alvo]
+
+    allowed_clients = filter_query_by_allowed_clients(db.query(Client), Client.id, db, current_user).all()
+    clients_map: Dict[int, str] = {c.id: c.razao_social or c.cnpj for c in allowed_clients}
+    target_client: Optional[Client] = None
+    if client_id is not None:
+        target_client = next((c for c in allowed_clients if c.id == int(client_id)), None)
+
+    def is_ativa(n: Invoice) -> bool:
+        st = (n.status or "").lower()
+        return "cancelad" not in st and "substitu" not in st
+
+    emitidas_ativas = [n for n in notas if n.tipo == "emitidas" and is_ativa(n)]
+    recebidas_ativas = [n for n in notas if n.tipo == "recebidas" and is_ativa(n)]
+    canceladas = [n for n in notas if not is_ativa(n)]
+    pendentes_fila = [n for n in emitidas_ativas if n.status in {"dps_gerada", "fila_contingencia"}]
+
+    resumo = {
+        "competencia": comp_alvo,
+        "client_id": client_id,
+        "qtd_total": len(notas),
+        "qtd_emitidas_ativas": len(emitidas_ativas),
+        "qtd_recebidas_ativas": len(recebidas_ativas),
+        "qtd_canceladas_substituidas": len(canceladas),
+        "qtd_pendentes_fila": len(pendentes_fila),
+        "total_emitidas_bruto": round(sum(float(n.valor or 0.0) for n in emitidas_ativas), 2),
+        "total_emitidas_liquido": round(
+            sum(float(n.valor_liquido if n.valor_liquido is not None else (n.valor or 0.0)) for n in emitidas_ativas),
+            2,
+        ),
+        "total_recebidas": round(sum(float(n.valor or 0.0) for n in recebidas_ativas), 2),
+        "total_iss": round(sum(float(n.valor_iss or 0.0) for n in emitidas_ativas), 2),
+        "total_ibs": round(sum(float(n.valor_ibs or 0.0) for n in emitidas_ativas), 2),
+        "total_cbs": round(sum(float(n.valor_cbs or 0.0) for n in emitidas_ativas), 2),
+    }
+    resumo["saldo_operacional"] = round(resumo["total_emitidas_bruto"] - resumo["total_recebidas"], 2)
+
+    detalhes: List[Dict[str, Any]] = [
+        {
+            "id": n.id,
+            "data_emissao": n.data_emissao.isoformat() if n.data_emissao else None,
+            "competencia": comp_alvo,
+            "prestador": clients_map.get(n.client_id, "-"),
+            "numero": n.numero or "",
+            "chave": n.chave or "",
+            "tipo": n.tipo,
+            "status": n.status,
+            "tomador_documento": n.tomador_documento or "",
+            "tomador_nome": n.tomador_nome or "",
+            "c_trib_nac": n.c_trib_nac or "",
+            "c_class_trib": n.c_class_trib or "",
+            "valor": round(float(n.valor or 0.0), 2),
+            "valor_iss": round(float(n.valor_iss or 0.0), 2),
+            "valor_ibs": round(float(n.valor_ibs or 0.0), 2),
+            "valor_cbs": round(float(n.valor_cbs or 0.0), 2),
+            "valor_liquido": round(float(n.valor_liquido if n.valor_liquido is not None else (n.valor or 0.0)), 2),
+        }
+        for n in notas
+    ]
+
+    buf = io.BytesIO()
+    xml_count = 0
+    pdf_count = 0
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        # 1. Conferência em PDF
+        pdf_bytes = _build_competencia_pdf(
+            comp_alvo=comp_alvo,
+            resumo=resumo,
+            detalhes=detalhes,
+            prestador_label=(target_client.razao_social or target_client.cnpj) if target_client else "Todas as Empresas",
+        )
+        zf.writestr(f"conferencia_{comp_alvo}.pdf", pdf_bytes)
+
+        # 2. Conferência em CSV (UTF-8 BOM para Excel)
+        csv_buf = io.StringIO()
+        writer = csv.writer(csv_buf, delimiter=";")
+        writer.writerow(
+            ["Data", "Competencia", "Prestador", "Numero", "Chave", "Tipo", "Status", "Tomador", "Valor", "ISS", "IBS", "CBS", "Liquido"]
+        )
+        for d in detalhes:
+            writer.writerow(
+                [
+                    (d["data_emissao"] or "")[:10],
+                    d["competencia"],
+                    d["prestador"],
+                    d["numero"],
+                    d["chave"],
+                    d["tipo"],
+                    d["status"],
+                    d["tomador_nome"] or d["tomador_documento"],
+                    d["valor"],
+                    d["valor_iss"],
+                    d["valor_ibs"],
+                    d["valor_cbs"],
+                    d["valor_liquido"],
+                ]
+            )
+        zf.writestr(f"conferencia_{comp_alvo}.csv", ("\ufeff" + csv_buf.getvalue()).encode("utf-8"))
+
+        # 3. XMLs e PDFs organizados por tipo (usando resolve_storage_path)
+        seen_names = set()
+        for n in notas:
+            sub = "emitidas" if n.tipo == "emitidas" else "recebidas"
+            base_stem = _safe_zip_member_name(f"{n.numero or n.id}_{n.chave or ''}", f"nota_{n.id}")
+            if n.xml_path:
+                xp = resolve_storage_path(n.xml_path, kind="downloads")
+                if xp and xp.is_file():
+                    arc = f"xml/{sub}/{base_stem}.xml"
+                    if arc not in seen_names:
+                        zf.write(xp, arcname=arc)
+                        seen_names.add(arc)
+                        xml_count += 1
+            if n.pdf_path:
+                pp = resolve_storage_path(n.pdf_path, kind="downloads")
+                if pp and pp.is_file():
+                    arc = f"pdf/{sub}/{base_stem}.pdf"
+                    if arc not in seen_names:
+                        zf.write(pp, arcname=arc)
+                        seen_names.add(arc)
+                        pdf_count += 1
+
+        # 4. Resumo legível em TXT para o contador
+        empresa_nome = (target_client.razao_social or target_client.cnpj) if target_client else "Todas as Empresas"
+        resumo_txt = (
+            f"PACOTE MENSAL DO CONTADOR — NFSe Manager Pro\n"
+            f"============================================\n"
+            f"Empresa: {empresa_nome}\n"
+            f"Competencia: {comp_alvo}\n"
+            f"Notas emitidas ativas: {resumo['qtd_emitidas_ativas']} (Bruto: R$ {resumo['total_emitidas_bruto']:,.2f} | Liquido: R$ {resumo['total_emitidas_liquido']:,.2f})\n"
+            f"Notas recebidas ativas: {resumo['qtd_recebidas_ativas']} (Total: R$ {resumo['total_recebidas']:,.2f})\n"
+            f"Canceladas/Substituidas: {resumo['qtd_canceladas_substituidas']}\n"
+            f"Total ISSQN: R$ {resumo['total_iss']:,.2f}\n"
+            f"Total IBS:   R$ {resumo['total_ibs']:,.2f}\n"
+            f"Total CBS:   R$ {resumo['total_cbs']:,.2f}\n"
+            f"Arquivos anexados: {xml_count} XML(s) e {pdf_count} PDF(s) + conferencia_{comp_alvo}.pdf/.csv\n"
+        )
+        zf.writestr("resumo_contador.txt", resumo_txt.encode("utf-8"))
+
+    resumo["xml_count"] = xml_count
+    resumo["pdf_count"] = pdf_count
+    cnpj_slug = re.sub(r"\D", "", target_client.cnpj) if target_client and target_client.cnpj else "geral"
+    filename = f"pacote_contador_{cnpj_slug}_{comp_alvo}.zip"
+    return buf.getvalue(), filename, resumo, target_client
+
+
+@router.get("/accountant-package")
+def download_accountant_package(
+    competencia: Optional[str] = Query(None, description="Competência YYYY-MM (padrão: mês atual)"),
+    client_id: Optional[int] = Query(None, description="ID da empresa prestadora"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Baixa o Pacote Mensal do Contador em 1 clique (.zip com XMLs, PDFs e Conferência)."""
+    zip_bytes, filename, _, _ = _build_accountant_package_zip(db, current_user, competencia, client_id)
+    return StreamingResponse(
+        io.BytesIO(zip_bytes),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/accountant-package/email")
+def email_accountant_package(
+    req: AccountantPackageEmailRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Gera o Pacote Mensal do Contador (.zip) e envia diretamente para o e-mail do contador via SMTP."""
+    dest = req.destinatario.strip()
+    if "@" not in dest or "\r" in dest or "\n" in dest:
+        raise HTTPException(status_code=400, detail="Endereço de e-mail do contador inválido.")
+
+    zip_bytes, filename, resumo, target_client = _build_accountant_package_zip(
+        db, current_user, req.competencia, req.client_id
+    )
+    smtp_cfg = EmailService.obter_config_smtp(target_client, db=db)
+    if not smtp_cfg:
+        raise HTTPException(
+            status_code=400,
+            detail="SMTP não configurado. Configure o e-mail na empresa (Clientes) ou em Sistema > SMTP Padrão.",
+        )
+
+    empresa_nome = (target_client.razao_social or target_client.cnpj) if target_client else "Escritório"
+    msg = EmailMessage()
+    msg["Subject"] = f"Pacote Fiscal NFS-e — {empresa_nome} ({resumo['competencia']})"
+    msg["From"] = smtp_cfg["from_addr"]
+    msg["To"] = dest
+    extra_msg = f"\n\nObservação:\n{req.mensagem_opcional.strip()}" if (req.mensagem_opcional or "").strip() else ""
+    msg.set_content(
+        f"Olá,\n\nSegue em anexo o Pacote Mensal de NFS-e referente à competência {resumo['competencia']} "
+        f"de {empresa_nome}.\n\n"
+        f"- Notas emitidas ativas: {resumo['qtd_emitidas_ativas']} (R$ {resumo['total_emitidas_bruto']:,.2f})\n"
+        f"- Notas recebidas ativas: {resumo['qtd_recebidas_ativas']} (R$ {resumo['total_recebidas']:,.2f})\n"
+        f"- Arquivos anexados no ZIP: {resumo['xml_count']} XML(s), {resumo['pdf_count']} PDF(s) + Conferência PDF/CSV."
+        f"{extra_msg}\n\nEnviado via NFSe Manager Pro."
+    )
+    msg.add_attachment(zip_bytes, maintype="application", subtype="zip", filename=filename)
+
+    try:
+        EmailService._dispatch_smtp(smtp_cfg, msg)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Falha ao enviar Pacote do Contador por e-mail: {exc}") from exc
+
+    return {
+        "sucesso": True,
+        "destinatario": dest,
+        "filename": filename,
+        "resumo": resumo,
+    }

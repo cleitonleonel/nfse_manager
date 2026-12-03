@@ -23,10 +23,12 @@ import threading
 import time
 import zipfile
 from pathlib import Path
+from typing import Any, Dict
 
 import httpx2 as httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -937,6 +939,138 @@ def get_system_version():
 def list_system_backups(_admin: User = Depends(require_admin_user)):
     """Lista os backups rotativos locais salvos em `<data_dir>/backups/` (restrito a admin)."""
     return {"backups": list_local_backups()}
+
+
+AUTO_BACKUP_SETTING_KEYS = {
+    "enabled": "auto_backup_enabled",
+    "interval_days": "auto_backup_interval_days",
+    "retention": "auto_backup_retention",
+    "last_run_at": "auto_backup_last_run_at",
+    "last_filename": "auto_backup_last_filename",
+}
+
+
+class AutoBackupConfigRequest(BaseModel):
+    enabled: bool = False
+    interval_days: int = Field(7, ge=1, le=90)
+    retention: int = Field(5, ge=1, le=30)
+
+
+def _get_auto_backup_config(db: Session) -> Dict[str, Any]:
+    from app.models import SystemSetting
+
+    rows = (
+        db.query(SystemSetting)
+        .filter(SystemSetting.key.in_(list(AUTO_BACKUP_SETTING_KEYS.values())))
+        .all()
+    )
+    vals = {r.key: r.value for r in rows}
+    enabled = (vals.get(AUTO_BACKUP_SETTING_KEYS["enabled"]) or "0").strip() == "1"
+    try:
+        interval_days = max(1, min(90, int(vals.get(AUTO_BACKUP_SETTING_KEYS["interval_days"]) or "7")))
+    except ValueError:
+        interval_days = 7
+    try:
+        retention = max(1, min(30, int(vals.get(AUTO_BACKUP_SETTING_KEYS["retention"]) or "5")))
+    except ValueError:
+        retention = 5
+    return {
+        "enabled": enabled,
+        "interval_days": interval_days,
+        "retention": retention,
+        "last_run_at": vals.get(AUTO_BACKUP_SETTING_KEYS["last_run_at"]) or None,
+        "last_filename": vals.get(AUTO_BACKUP_SETTING_KEYS["last_filename"]) or None,
+    }
+
+
+def _set_system_setting_value(db: Session, key: str, value: str, updated_by: str = "system") -> None:
+    from app.models import SystemSetting
+
+    row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
+    if row:
+        row.value = value
+        row.updated_by = updated_by
+    else:
+        db.add(SystemSetting(key=key, value=value, updated_by=updated_by))
+
+
+def run_auto_backup_if_due(db: Session) -> Dict[str, Any]:
+    """Executa backup automático agendado se habilitado e vencido o intervalo (retorna status)."""
+    cfg = _get_auto_backup_config(db)
+    if not cfg["enabled"]:
+        return {"ran": False, "reason": "disabled"}
+
+    now = dt.datetime.now(dt.UTC)
+    last_raw = cfg.get("last_run_at")
+    if last_raw:
+        try:
+            last_dt = dt.datetime.fromisoformat(last_raw.replace("Z", "+00:00"))
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=dt.UTC)
+            if (now - last_dt) < dt.timedelta(days=cfg["interval_days"]):
+                return {"ran": False, "reason": "not_due"}
+        except ValueError:
+            pass
+
+    zip_bytes, filename, _manifest = create_backup_zip(
+        engine,
+        include_certs=True,
+        prefix="auto_backup_nfse",
+        save_local_copy=True,
+    )
+    # Limpeza de retenção para backups automáticos excedentes
+    backups_dir = get_data_dir() / "backups"
+    if backups_dir.is_dir():
+        auto_files = sorted(
+            [p for p in backups_dir.glob("auto_backup_nfse_*.zip") if p.is_file()],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for old_p in auto_files[cfg["retention"] :]:
+            try:
+                old_p.unlink(missing_ok=True)
+            except Exception:
+                pass
+
+    _set_system_setting_value(db, AUTO_BACKUP_SETTING_KEYS["last_run_at"], now.isoformat(), "scheduler")
+    _set_system_setting_value(db, AUTO_BACKUP_SETTING_KEYS["last_filename"], filename, "scheduler")
+    db.commit()
+    return {"ran": True, "filename": filename, "size_bytes": len(zip_bytes)}
+
+
+@router.get("/system/auto-backup")
+def get_auto_backup_settings(
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_user),
+):
+    """Retorna a configuração do backup automático agendado (restrito a admin)."""
+    return _get_auto_backup_config(db)
+
+
+@router.put("/system/auto-backup")
+def update_auto_backup_settings(
+    req: AutoBackupConfigRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
+):
+    """Atualiza a configuração do backup automático agendado (restrito a admin)."""
+    _set_system_setting_value(db, AUTO_BACKUP_SETTING_KEYS["enabled"], "1" if req.enabled else "0", admin.username)
+    _set_system_setting_value(db, AUTO_BACKUP_SETTING_KEYS["interval_days"], str(req.interval_days), admin.username)
+    _set_system_setting_value(db, AUTO_BACKUP_SETTING_KEYS["retention"], str(req.retention), admin.username)
+    db.commit()
+    AuditService.record(
+        db,
+        action="system.auto_backup_config",
+        entity_type="system",
+        current_user=admin,
+        summary=f"Backup automático {'ativado' if req.enabled else 'desativado'} (a cada {req.interval_days} dia(s), retenção {req.retention}).",
+        details=req.model_dump(),
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+    return _get_auto_backup_config(db)
 
 
 @router.post("/system/backup")

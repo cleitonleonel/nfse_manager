@@ -92,6 +92,9 @@
               <svg viewBox="0 0 24 24" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg>
             </button>
             <div class="dropdown-menu" id="comp-export-menu" role="menu">
+              <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.downloadAccountantPackage()">Pacote do Contador (ZIP Completo)</button>
+              <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.emailAccountantPackage()">Enviar Pacote ao Contador (E-mail)</button>
+              <div class="dropdown-divider"></div>
               <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.downloadCompetenciaReport('xlsx')">Planilha Excel (XLSX)</button>
               <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.downloadCompetenciaReport('pdf')">Relatório PDF</button>
               <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.downloadCompetenciaReport('csv')">Planilha CSV</button>

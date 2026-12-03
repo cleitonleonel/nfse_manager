@@ -160,6 +160,33 @@
             <div id="backup-history-box" style="font-size:12px; color:var(--text3); margin-top:8px;">
                 Os últimos 5 backups automáticos e manuais ficam salvos com rotação segura em <code>backups/</code>.
             </div>
+            <div id="auto-backup-config-box" style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+                <label class="form-check-inline" style="margin:0; min-height:unset;">
+                    <input type="checkbox" id="chk-auto-backup-enabled">
+                    <span><strong>Backup automático agendado</strong></span>
+                </label>
+                <div class="inline-flex-wrap" style="gap:8px; align-items:center;">
+                    <label style="font-size:12px; color:var(--text2); display:inline-flex; align-items:center; gap:6px;">
+                        A cada
+                        <select class="form-input form-input-sm" id="sel-auto-backup-interval" style="width:auto; min-width:95px;">
+                            <option value="1">1 dia</option>
+                            <option value="7" selected>7 dias</option>
+                            <option value="15">15 dias</option>
+                            <option value="30">30 dias</option>
+                        </select>
+                    </label>
+                    <label style="font-size:12px; color:var(--text2); display:inline-flex; align-items:center; gap:6px;">
+                        Manter
+                        <select class="form-input form-input-sm" id="sel-auto-backup-retention" style="width:auto; min-width:95px;">
+                            <option value="3">3 cópias</option>
+                            <option value="5" selected>5 cópias</option>
+                            <option value="10">10 cópias</option>
+                        </select>
+                    </label>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="App.saveAutoBackupSettings()">Salvar Agendamento</button>
+                </div>
+                <div id="auto-backup-status-hint" style="width:100%; font-size:11.5px; color:var(--text3);"></div>
+            </div>
         </div>
     </div>
 

@@ -466,3 +466,168 @@
 }
 
 @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+/* =========================================================
+ * TERMÔMETRO DE LIMITE ANUAL (MEI / SIMPLES NACIONAL)
+ * ========================================================= */
+.regime-limit-card {
+  padding: 16px 20px;
+}
+
+.regime-limit-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.regime-limit-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.regime-limit-sub {
+  font-size: 12px;
+  color: var(--text3);
+  margin-top: 2px;
+}
+
+.regime-limit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.regime-limit-pill.is-ok {
+  background: var(--green-bg);
+  color: var(--green-text);
+}
+
+.regime-limit-pill.is-warning {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+}
+
+.regime-limit-pill.is-critical,
+.regime-limit-pill.is-exceeded {
+  background: var(--red-bg);
+  color: var(--red-text);
+}
+
+.regime-limit-bar-track {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--bg4);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.regime-limit-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.regime-limit-bar-fill.is-ok { background: var(--green); }
+.regime-limit-bar-fill.is-warning { background: var(--amber); }
+.regime-limit-bar-fill.is-critical,
+.regime-limit-bar-fill.is-exceeded { background: var(--red); }
+
+.regime-limit-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: var(--text2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* =========================================================
+ * ONBOARDING 60s (3 PASSOS) & MODO SOLO VS. ESCRITÓRIO
+ * ========================================================= */
+.onboarding-wizard-card {
+  padding: 18px 20px;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+  background: var(--bg2);
+}
+
+.onboarding-wizard-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.onboarding-steps-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.onboarding-step {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg3);
+}
+
+.onboarding-step.is-done {
+  border-color: rgba(16, 185, 129, 0.35);
+  background: var(--green-bg);
+}
+
+.onboarding-step__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.onboarding-step.is-done .onboarding-step__badge {
+  color: var(--green-text);
+}
+
+.onboarding-step__title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  margin-top: 4px;
+}
+
+.onboarding-step__desc {
+  font-size: 12px;
+  color: var(--text3);
+  line-height: 1.4;
+  margin-top: 3px;
+}
+
+body.workspace-solo [data-page="users"],
+body.workspace-solo #nav-users,
+body.workspace-solo #ranking-section {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  .onboarding-steps-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

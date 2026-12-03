@@ -2,6 +2,9 @@
   <!-- BANNER DE ALERTA DE CERTIFICADOS A1 -->
   <div id="cert-alerts-banner" style="display:none; margin-bottom:16px; padding:12px 16px; border-radius:var(--r2); border:1px solid rgba(245,158,11,0.35); background:rgba(245,158,11,0.1); font-size:13px;"></div>
 
+  <!-- ONBOARDING PRIMEIRA NOTA EM 60 SEGUNDOS (3 PASSOS + MODO SOLO/ESCRITÓRIO) -->
+  <div id="onboarding-wizard-card" class="card onboarding-wizard-card" style="display:none; margin-bottom:18px;" role="region" aria-label="Guia rápido de primeiros passos"></div>
+
   <!-- BARRA DE CONTROLES ANALÍTICOS (M3) -->
   <div class="dash-controls-bar" role="region" aria-label="Controles do painel analítico">
     <div class="dash-controls-left">
@@ -12,6 +15,10 @@
       </div>
     </div>
     <div class="dash-controls-right">
+      <div class="dash-segmented" role="group" aria-label="Perfil de interface">
+        <button type="button" class="dash-seg-btn" id="dash-profile-solo" onclick="App.setWorkspaceMode('solo')" aria-pressed="false" title="Interface simplificada para uso individual (1 CNPJ / MEI)">Solo</button>
+        <button type="button" class="dash-seg-btn is-active" id="dash-profile-office" onclick="App.setWorkspaceMode('office')" aria-pressed="true" title="Interface completa para escritório contábil (Multi-CNPJ e Equipe)">Escritório</button>
+      </div>
       <button type="button" class="dash-chip-btn" id="btn-toggle-yoy" onclick="App.toggleDashboardYoY()" aria-pressed="false" title="Comparar evolução com o mesmo período do ano anterior">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
         <span>Comparar Ano Anterior</span>
@@ -79,6 +86,9 @@
           <div class="metric-sub" id="stat-pending-dl" style="color: var(--amber-text); font-weight:500;">0 downloads pendentes</div>
         </div>
       </div>
+
+      <!-- TERMÔMETRO DE LIMITE ANUAL MEI / SIMPLES NACIONAL -->
+      <div id="regime-limit-card" class="card regime-limit-card" style="display:none; margin-bottom:20px;" role="region" aria-label="Termômetro de faturamento anual MEI e Simples Nacional"></div>
 
       <div class="card" style="margin-bottom: 24px;">
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px;">

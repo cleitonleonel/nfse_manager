@@ -4,7 +4,7 @@ import logging
 import datetime
 import json
 import re
-from typing import Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, List, Optional, Tuple, cast
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
@@ -337,3 +337,110 @@ def get_ranking(
     )[:5]
 
     return {"top_emitidas": top_emitidas, "top_recebidas": top_recebidas, "date_mode": mode}
+
+
+REGIME_ANNUAL_LIMITS = {
+    "mei": {"limite_anual": 81000.0, "limite_federal": 81000.0, "rotulo": "MEI (Teto Anual R$ 81.000)"},
+    "simples": {
+        "limite_anual": 3600000.0,
+        "limite_federal": 4800000.0,
+        "rotulo": "Simples Nacional (Sublimite ISS R$ 3,6M)",
+    },
+}
+
+
+@router.get("/regime-limit")
+def get_regime_annual_limit(
+    client_id: Optional[int] = None,
+    ano: Optional[int] = Query(None, ge=2020, le=2100),
+    date_mode: str = Query("emissao", description="Modo de data: emissao | competencia"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Termômetro de faturamento anual vs. teto legal do MEI (R$ 81k) e sublimite do Simples Nacional."""
+    mode = _normalize_date_mode(date_mode)
+    today = datetime.datetime.now(datetime.UTC).date()
+    ano_alvo = int(ano or today.year)
+    meses_decorridos = today.month if ano_alvo == today.year else 12
+
+    clients = filter_query_by_allowed_clients(
+        db.query(Client),
+        Client.id,
+        db,
+        current_user,
+        client_id=client_id,
+    ).all()
+
+    if not clients:
+        return {"ano": ano_alvo, "date_mode": mode, "applicable": False, "destaque": None, "items": []}
+
+    client_ids = [c.id for c in clients]
+    invs = (
+        db.query(Invoice)
+        .filter(Invoice.client_id.in_(client_ids), Invoice.tipo == "emitidas")
+        .all()
+    )
+    faturamento_por_cliente: Dict[int, float] = {cid: 0.0 for cid in client_ids}
+    qtd_por_cliente: Dict[int, int] = {cid: 0 for cid in client_ids}
+    for inv in invs:
+        if not _invoice_is_valid_for_financial(inv):
+            continue
+        ref_dt = _invoice_ref_date(inv, mode)
+        if ref_dt is None or ref_dt.year != ano_alvo:
+            continue
+        faturamento_por_cliente[inv.client_id] = faturamento_por_cliente.get(inv.client_id, 0.0) + float(
+            inv.valor or 0.0
+        )
+        qtd_por_cliente[inv.client_id] = qtd_por_cliente.get(inv.client_id, 0) + 1
+
+    items: List[Dict[str, Any]] = []
+    for cli in clients:
+        regime = str(cli.regime_tributario or "normal").strip().lower()
+        cfg = REGIME_ANNUAL_LIMITS.get(regime)
+        if not cfg:
+            continue
+        fat = round(faturamento_por_cliente.get(cli.id, 0.0), 2)
+        lim = float(cfg["limite_anual"])
+        pct = round((fat / lim) * 100.0, 1) if lim > 0 else 0.0
+        saldo = round(max(0.0, lim - fat), 2)
+        excedente = round(max(0.0, fat - lim), 2)
+        media_mensal = round(fat / max(1, meses_decorridos), 2)
+        projecao_anual = round(media_mensal * 12.0, 2)
+        if pct > 100.0:
+            status_alerta = "exceeded"
+        elif pct >= 95.0:
+            status_alerta = "critical"
+        elif pct >= 80.0:
+            status_alerta = "warning"
+        else:
+            status_alerta = "ok"
+
+        items.append(
+            {
+                "client_id": cli.id,
+                "razao_social": cli.razao_social or cli.cnpj,
+                "cnpj": cli.cnpj,
+                "regime_tributario": regime,
+                "rotulo_regime": cfg["rotulo"],
+                "ano": ano_alvo,
+                "qtd_notas": qtd_por_cliente.get(cli.id, 0),
+                "faturamento_anual": fat,
+                "limite_anual": lim,
+                "limite_federal": float(cfg["limite_federal"]),
+                "percentual_uso": pct,
+                "saldo_restante": saldo,
+                "excedente": excedente,
+                "media_mensal": media_mensal,
+                "projecao_anual": projecao_anual,
+                "status_alerta": status_alerta,
+            }
+        )
+
+    items.sort(key=lambda x: (x["percentual_uso"], x["faturamento_anual"]), reverse=True)
+    return {
+        "ano": ano_alvo,
+        "date_mode": mode,
+        "applicable": len(items) > 0,
+        "destaque": items[0] if items else None,
+        "items": items,
+    }

@@ -7,13 +7,96 @@ let lastStatsData = null;
 let lastChartRaw = null;
 let lastRankingData = null;
 let lastRecentInvoices = null;
+let lastRegimeLimitData = null;
 
 function formatCurrency(val) {
     if (state.hideFinancialValues) return 'R$ ••••••';
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0);
 }
 
+export function applyWorkspaceMode() {
+    const mode = localStorage.getItem('nfse_workspace_mode') === 'solo' ? 'solo' : 'office';
+    document.body.classList.toggle('workspace-solo', mode === 'solo');
+    const btnSolo = document.getElementById('dash-profile-solo');
+    const btnOffice = document.getElementById('dash-profile-office');
+    if (btnSolo) {
+        btnSolo.classList.toggle('is-active', mode === 'solo');
+        btnSolo.setAttribute('aria-pressed', mode === 'solo' ? 'true' : 'false');
+    }
+    if (btnOffice) {
+        btnOffice.classList.toggle('is-active', mode === 'office');
+        btnOffice.setAttribute('aria-pressed', mode === 'office' ? 'true' : 'false');
+    }
+}
+
+export function setWorkspaceMode(mode) {
+    const normalized = mode === 'solo' ? 'solo' : 'office';
+    localStorage.setItem('nfse_workspace_mode', normalized);
+    applyWorkspaceMode();
+}
+
+export function dismissOnboardingWizard() {
+    localStorage.setItem('nfse_onboarding_dismissed', '1');
+    const card = document.getElementById('onboarding-wizard-card');
+    if (card) card.style.display = 'none';
+}
+
+function renderOnboardingWizard(statsData) {
+    const card = document.getElementById('onboarding-wizard-card');
+    if (!card || !statsData) return;
+    const dismissed = localStorage.getItem('nfse_onboarding_dismissed') === '1';
+    const hasClients = Number(statsData.total_clientes || 0) > 0;
+    const hasNotes = Number(statsData.total_emitidas || 0) + Number(statsData.total_recebidas || 0) > 0;
+
+    if (dismissed || (hasClients && hasNotes)) {
+        card.style.display = 'none';
+        return;
+    }
+
+    const doneCount = (hasClients ? 1 : 0) + (hasNotes ? 1 : 0);
+    card.style.display = 'block';
+    card.innerHTML = `
+        <div class="onboarding-wizard-head">
+            <div>
+                <div style="font-size:15px; font-weight:700; color:var(--text);">Primeira NFS-e em 60 segundos (${doneCount}/2 etapas essenciais)</div>
+                <div style="font-size:12.5px; color:var(--text3); margin-top:2px;">Siga os 3 passos abaixo para começar a emitir ou escolha o perfil Solo se gerencia apenas 1 CNPJ/MEI.</div>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.setWorkspaceMode('solo')">Ativar Modo Solo (1 CNPJ)</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="App.dismissOnboardingWizard()">Dispensar guia</button>
+            </div>
+        </div>
+        <div class="onboarding-steps-grid">
+            <div class="onboarding-step ${hasClients ? 'is-done' : ''}">
+                <div>
+                    <div class="onboarding-step__badge">${hasClients ? '✓ Concluído' : 'Passo 1'}</div>
+                    <div class="onboarding-step__title">Cadastre sua Empresa</div>
+                    <div class="onboarding-step__desc">Informe o CNPJ e conecte seu Certificado A1 (.pfx) ou login do Portal Nacional (MEI sem A1).</div>
+                </div>
+                <button type="button" class="btn ${hasClients ? 'btn-secondary' : 'btn-primary'} btn-sm" onclick="App.navigate('clients')">${hasClients ? 'Ver Empresas' : 'Cadastrar Empresa'}</button>
+            </div>
+            <div class="onboarding-step">
+                <div>
+                    <div class="onboarding-step__badge">Passo 2 (Opcional)</div>
+                    <div class="onboarding-step__title">E-mail &amp; Backup Automático</div>
+                    <div class="onboarding-step__desc">Configure o SMTP padrão e ative o backup agendado para manter suas notas sempre protegidas.</div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.navigate('about')">Abrir Sistema</button>
+            </div>
+            <div class="onboarding-step ${hasNotes ? 'is-done' : ''}">
+                <div>
+                    <div class="onboarding-step__badge">${hasNotes ? '✓ Concluído' : 'Passo 3'}</div>
+                    <div class="onboarding-step__title">Emita sua 1ª NFS-e</div>
+                    <div class="onboarding-step__desc">Preencha o tomador e o valor; se a internet oscilar, salvamos automaticamente na fila de reenvio.</div>
+                </div>
+                <button type="button" class="btn ${hasClients && !hasNotes ? 'btn-primary' : 'btn-secondary'} btn-sm" onclick="App.navigate('emission')">Ir para Emissão</button>
+            </div>
+        </div>
+    `;
+}
+
 function syncDashboardControlsUi() {
+    applyWorkspaceMode();
     const mode = state.dashboardDateMode === 'competencia' ? 'competencia' : 'emissao';
     const btnEmissao = document.getElementById('dash-mode-emissao');
     const btnComp = document.getElementById('dash-mode-competencia');
@@ -277,7 +360,8 @@ export async function loadDashboardStats() {
         const data = await api(`/analytics/stats?${qs.toString()}`);
         lastStatsData = data;
         renderStatsCards(data);
-        await Promise.all([loadRecentInvoices(), loadCertificateAlertsBanner()]);
+        renderOnboardingWizard(data);
+        await Promise.all([loadRecentInvoices(), loadCertificateAlertsBanner(), loadRegimeLimitCard()]);
     } catch (e) {
         console.error('Erro dashboard stats:', e);
     }
@@ -382,6 +466,66 @@ export function toggleHideFinancialValues() {
     if (lastChartRaw) renderDashboardChart(lastChartRaw);
     if (lastRankingData) renderRankingLists(lastRankingData);
     if (lastRecentInvoices) renderRecentInvoicesTable(lastRecentInvoices);
+    if (lastRegimeLimitData) renderRegimeLimitCard(lastRegimeLimitData);
+}
+
+function renderRegimeLimitCard(data) {
+    const card = document.getElementById('regime-limit-card');
+    if (!card) return;
+    if (!data || !data.applicable || !data.destaque) {
+        card.style.display = 'none';
+        card.innerHTML = '';
+        return;
+    }
+    const d = data.destaque;
+    const pct = Number(d.percentual_uso || 0);
+    const barWidth = Math.min(100, Math.max(0, pct));
+    const st = d.status_alerta || 'ok';
+    const stLabels = {
+        ok: 'Dentro do limite',
+        warning: 'Atenção: >= 80% do teto',
+        critical: 'Alerta crítico: >= 95% do teto',
+        exceeded: 'Teto anual ultrapassado!',
+    };
+    const extraCount = (data.items || []).length > 1
+        ? ` · Mostrando o mais próximo do teto entre ${data.items.length} empresas MEI/Simples`
+        : '';
+
+    card.style.display = 'block';
+    card.innerHTML = `
+        <div class="regime-limit-head">
+            <div>
+                <div class="regime-limit-title">Termômetro de Faturamento ${Number(d.ano)} — ${escapeAttr(d.razao_social || '')}</div>
+                <div class="regime-limit-sub">${escapeAttr(d.rotulo_regime || '')}${extraCount}</div>
+            </div>
+            <span class="regime-limit-pill is-${st}">${pct.toFixed(1).replace('.', ',')}% · ${stLabels[st] || st}</span>
+        </div>
+        <div class="regime-limit-bar-track" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100">
+            <div class="regime-limit-bar-fill is-${st}" style="width:${barWidth}%;"></div>
+        </div>
+        <div class="regime-limit-meta">
+            <span>Acumulado: <strong>${formatCurrency(d.faturamento_anual)}</strong> de <strong>${formatCurrency(d.limite_anual)}</strong></span>
+            <span>${d.excedente > 0 ? `Excedente: <strong style="color:var(--red-text);">${formatCurrency(d.excedente)}</strong>` : `Margem restante: <strong>${formatCurrency(d.saldo_restante)}</strong>`}</span>
+            <span>Média mensal: <strong>${formatCurrency(d.media_mensal)}</strong> · Projeção anual: <strong>${formatCurrency(d.projecao_anual)}</strong></span>
+        </div>
+    `;
+}
+
+export async function loadRegimeLimitCard() {
+    const card = document.getElementById('regime-limit-card');
+    if (!card) return;
+    const clientId = state.getGlobalClientId();
+    const qs = new URLSearchParams({
+        date_mode: state.dashboardDateMode || 'emissao',
+    });
+    if (clientId) qs.set('client_id', String(clientId));
+    try {
+        const data = await api(`/analytics/regime-limit?${qs.toString()}`);
+        lastRegimeLimitData = data;
+        renderRegimeLimitCard(data);
+    } catch (e) {
+        card.style.display = 'none';
+    }
 }
 
 export async function loadRanking() {

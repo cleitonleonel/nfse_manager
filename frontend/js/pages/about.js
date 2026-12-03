@@ -928,7 +928,24 @@ export async function loadLocalBackupsList() {
     const box = document.getElementById('backup-history-box');
     if (!box) return;
     try {
-        const res = await api('/system/backups');
+        const [res, autoCfg] = await Promise.all([
+            api('/system/backups'),
+            api('/system/auto-backup').catch(() => null),
+        ]);
+        if (autoCfg) {
+            const chk = document.getElementById('chk-auto-backup-enabled');
+            const selInt = document.getElementById('sel-auto-backup-interval');
+            const selRet = document.getElementById('sel-auto-backup-retention');
+            const hint = document.getElementById('auto-backup-status-hint');
+            if (chk) chk.checked = Boolean(autoCfg.enabled);
+            if (selInt) selInt.value = String(autoCfg.interval_days || 7);
+            if (selRet) selRet.value = String(autoCfg.retention || 5);
+            if (hint) {
+                hint.textContent = autoCfg.last_run_at
+                    ? `Último backup automático: ${new Date(autoCfg.last_run_at).toLocaleString('pt-BR')} (${autoCfg.last_filename || 'local'}).`
+                    : (autoCfg.enabled ? 'Backup automático ativo — aguardando próximo ciclo do agendador.' : 'Backup automático desativado.');
+            }
+        }
         const list = res?.backups || [];
         if (list.length === 0) {
             box.innerHTML = 'Nenhum backup salvo localmente ainda. Os últimos 5 backups ficam protegidos com rotação automática em <code>backups/</code>.';
@@ -942,6 +959,27 @@ export async function loadLocalBackupsList() {
         box.innerHTML = `<div style="margin-bottom:6px;">Últimos backups rotativos salvos no servidor (máx. 5):</div><div style="display:flex; flex-wrap:wrap; gap:6px;">${itemsHtml}</div>`;
     } catch (_) {
         // Silencioso se operador
+    }
+}
+
+export async function saveAutoBackupSettings() {
+    const enabled = Boolean(document.getElementById('chk-auto-backup-enabled')?.checked);
+    const intervalDays = parseInt(document.getElementById('sel-auto-backup-interval')?.value || '7', 10);
+    const retention = parseInt(document.getElementById('sel-auto-backup-retention')?.value || '5', 10);
+    try {
+        await api('/system/auto-backup', 'PUT', {
+            enabled,
+            interval_days: intervalDays,
+            retention,
+        });
+        await loadLocalBackupsList();
+        completeTaskToast(
+            'Agendamento salvo',
+            enabled ? `Backup automático configurado a cada ${intervalDays} dia(s).` : 'Backup automático desativado.',
+            3500
+        );
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao salvar backup automático', message: e.message, variant: 'error' });
     }
 }
 
