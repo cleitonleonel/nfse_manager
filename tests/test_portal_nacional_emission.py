@@ -1,0 +1,286 @@
+"""Testes da emissão de NFS-e via Portal Nacional (usuário e senha, sem Certificado A1 — público MEI).
+
+Nenhum teste acessa o portal real: o executor síncrono `AdnService._executar_emissao_portal` é sempre mockado.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any, Dict
+from unittest.mock import patch
+
+import pytest
+
+from app.database import SessionLocal
+from app.models import Client, Invoice, init_db
+from app.schemas import EmitirDpsRequest
+from app.services.adn_service import AdnService
+
+CNPJ_MEI = "53890961000185"
+CHAVE_PORTAL = "32013082253890961000185000000000002326127058537260"
+
+TOMADOR = {
+    "documento": "07872718000117",
+    "razao_social": "COMERCIAL TESTE LTDA",
+    "endereco": {
+        "codigo_municipio": "3201308",
+        "cep": "29143529",
+        "logradouro": "RUA TESTE",
+        "numero": "56",
+        "bairro": "TIRADENTES",
+    },
+}
+SERVICO = {
+    "codigo_municipio_prestacao": "3201308",
+    "cTribNac": "010701",
+    "descricao": "Suporte técnico em informática",
+    "valor": 150.0,
+}
+
+
+@pytest.fixture()
+def mei_client_id(tmp_path, monkeypatch):
+    monkeypatch.setenv("NFSE_DOWNLOADS_DIR", str(tmp_path / "downloads"))
+    init_db()
+    db = SessionLocal()
+    try:
+        old = db.query(Client).filter(Client.cnpj == CNPJ_MEI).first()
+        if old:
+            db.query(Invoice).filter(Invoice.client_id == old.id).delete()
+            db.delete(old)
+            db.commit()
+        client = Client(
+            razao_social="MEI TESTE PORTAL",
+            cnpj=CNPJ_MEI,
+            username=CNPJ_MEI,
+            password="senha-portal",
+            cert_path=None,
+            cert_password=None,
+            codigo_municipio="3201308",
+            uf="ES",
+            regime_tributario="mei",
+            serie_dps_padrao="900",
+            ultimo_numero_dps=0,
+            ambiente_padrao="producao",
+        )
+        db.add(client)
+        db.commit()
+        db.refresh(client)
+        client_id = client.id
+    finally:
+        db.close()
+
+    yield client_id
+
+    db = SessionLocal()
+    try:
+        db.query(Invoice).filter(Invoice.client_id == client_id).delete()
+        db.query(Client).filter(Client.id == client_id).delete()
+        db.commit()
+    finally:
+        db.close()
+
+
+def _emitir(client_id: int, ambiente: str = "producao") -> Dict[str, Any]:
+    db = SessionLocal()
+    try:
+        req = EmitirDpsRequest(
+            client_id=client_id,
+            ambiente=ambiente,
+            tomador=TOMADOR,
+            servico=SERVICO,
+            data_competencia="2026-12-03",
+            transmitir=True,
+        )
+        return asyncio.run(AdnService.emitir_dps(db=db, req=req))
+    finally:
+        db.close()
+
+
+def test_extrair_numero_nfse_da_chave():
+    assert AdnService._extrair_numero_nfse_da_chave(CHAVE_PORTAL) == "23"
+    assert AdnService._extrair_numero_nfse_da_chave("123") is None
+
+
+def test_client_pode_emitir_via_portal_exige_senha():
+    assert AdnService._client_pode_emitir_via_portal(None) is False
+    assert AdnService._client_pode_emitir_via_portal(Client(cnpj=CNPJ_MEI, password="")) is False
+    assert AdnService._client_pode_emitir_via_portal(Client(cnpj=CNPJ_MEI, password="x")) is True
+
+
+def test_montar_dados_portal_mapeia_mei_tomador_e_servico():
+    dados = AdnService._montar_dados_portal(
+        prestador={"cnpj": CNPJ_MEI, "codigo_municipio": "3201308", "regime": "mei"},
+        tomador=TOMADOR,
+        servico=SERVICO,
+        tributacao_calc={"valor_servicos": 150.0},
+        data_competencia="2026-12-03",
+    )
+    assert dados["opcao_simples_nacional"] == "2"
+    assert dados["prestador_inscricao"] == CNPJ_MEI
+    assert dados["tomador_local_domicilio"] == 1
+    assert dados["tomador_inscricao"] == "07872718000117"
+    assert dados["tomador_cep"] == "29143529"
+    assert dados["codigo_tributacao_nacional"] == "010701"
+    assert dados["valor_servico"] == 150.0
+
+    sem_tomador = AdnService._montar_dados_portal(
+        prestador={"cnpj": CNPJ_MEI, "regime": "mei"},
+        tomador={},
+        servico=SERVICO,
+        tributacao_calc={},
+        data_competencia=None,
+    )
+    assert sem_tomador["tomador_local_domicilio"] == 0
+    assert sem_tomador["tomador_informar_endereco"] is False
+    assert sem_tomador["valor_servico"] == 150.0
+
+
+def test_montar_dados_portal_cpf_sem_endereco_e_campos_fiscais():
+    dados_cpf = AdnService._montar_dados_portal(
+        prestador={"cnpj": CNPJ_MEI, "codigo_municipio": "3201308", "regime": "simples"},
+        tomador={"documento": "12345678909", "nome": "PESSOA FISICA TESTE"},
+        servico={
+            **SERVICO,
+            "desconto_incondicionado": 10.0,
+            "desconto_condicionado": 5.0,
+            "iss_retido": True,
+            "aliquota_iss": 2.5,
+            "informacoes_complementares": "Obs fiscal",
+        },
+        tributacao_calc={"valor_servicos": 150.0},
+        data_competencia="2026-12-03",
+    )
+    assert dados_cpf["tomador_local_domicilio"] == 1
+    assert dados_cpf["tomador_informar_endereco"] is False
+    assert dados_cpf["valor_desconto_incondicionado"] == 10.0
+    assert dados_cpf["valor_desconto_condicionado"] == 5.0
+    assert dados_cpf["ha_retencao_issqn"] == "SIM"
+    assert dados_cpf["aliquota_issqn"] == 2.5
+    assert dados_cpf["informacoes_complementares"] == "Obs fiscal"
+
+    # MEI não informa alíquota ISS mesmo se vier preenchida no serviço
+    dados_mei = AdnService._montar_dados_portal(
+        prestador={"cnpj": CNPJ_MEI, "regime": "mei"},
+        tomador={"documento": "07872718000117"},
+        servico={**SERVICO, "aliquota_iss": 3.0},
+        tributacao_calc={"valor_servicos": 100.0},
+        data_competencia="2026-12-03",
+    )
+    assert dados_mei["tomador_informar_endereco"] is True
+    assert dados_mei["aliquota_issqn"] is None
+    assert dados_mei["ha_retencao_issqn"] == "NAO"
+
+    # Trava o contrato real com pynfse.portal_emitter.DadosEmissaoPortal
+    from pynfse.portal_emitter import DadosEmissaoPortal
+
+    dto_cpf = DadosEmissaoPortal(**dados_cpf)
+    assert dto_cpf.tomador_informar_endereco is False
+    assert dto_cpf.valor_desconto_incondicionado == 10.0
+    assert dto_cpf.ha_retencao_issqn == "SIM"
+
+    dto_mei = DadosEmissaoPortal(**dados_mei)
+    assert dto_mei.opcao_simples_nacional == "2"
+    assert dto_mei.ha_retencao_issqn == "NAO"
+    assert dto_mei.aliquota_issqn is None
+
+
+def test_emissao_portal_pula_xsd_adn_e_nao_incrementa_ultimo_numero_dps(mei_client_id):
+    retorno_portal = {
+        "sucesso": True,
+        "canal": "portal_nacional",
+        "status_code": 200,
+        "chave_acesso": CHAVE_PORTAL,
+        "xml_path": None,
+        "pdf_path": None,
+        "mensagem": "NFS-e emitida via Portal Nacional (usuário e senha).",
+    }
+    db = SessionLocal()
+    try:
+        req = EmitirDpsRequest(
+            client_id=mei_client_id,
+            ambiente="producao",
+            tomador={},
+            servico={
+                "codigo_municipio_prestacao": "3201308",
+                "cTribNac": "010701",
+                "descricao": "Suporte técnico",
+                "valor": 80.0,
+            },
+            data_competencia="2026-12-03",
+            transmitir=True,
+        )
+        with (
+            patch.object(AdnService, "_prevalidar_e_construir_dps") as mock_xsd,
+            patch.object(AdnService, "_executar_emissao_portal", return_value=retorno_portal),
+        ):
+            res = asyncio.run(AdnService.emitir_dps(db=db, req=req))
+            mock_xsd.assert_not_called()
+
+        assert res["status_nota"] == "gerada"
+        assert res["canal_emissao"] == "portal_nacional"
+        client_atual = db.query(Client).filter(Client.id == mei_client_id).first()
+        assert client_atual.ultimo_numero_dps == 0
+    finally:
+        db.close()
+
+
+def test_emissao_sem_certificado_usa_portal_nacional_em_producao(mei_client_id):
+    retorno_portal = {
+        "sucesso": True,
+        "canal": "portal_nacional",
+        "status_code": 200,
+        "chave_acesso": CHAVE_PORTAL,
+        "xml_path": None,
+        "pdf_path": None,
+        "mensagem": "NFS-e emitida via Portal Nacional (usuário e senha).",
+    }
+    with patch.object(AdnService, "_executar_emissao_portal", return_value=retorno_portal) as mock_exec:
+        res = _emitir(mei_client_id)
+
+    mock_exec.assert_called_once()
+    dados_enviados = mock_exec.call_args.args[1]
+    assert dados_enviados["prestador_inscricao"] == CNPJ_MEI
+    assert dados_enviados["opcao_simples_nacional"] == "2"
+
+    assert res["status_nota"] == "gerada"
+    assert res["canal_emissao"] == "portal_nacional"
+    assert res["chave_acesso"] == CHAVE_PORTAL
+    assert res["assinado_com_certificado"] is False
+
+    db = SessionLocal()
+    try:
+        inv = db.query(Invoice).filter(Invoice.chave == CHAVE_PORTAL).first()
+        assert inv is not None
+        assert inv.status == "gerada"
+        assert inv.numero == "23"
+        assert inv.client_id == mei_client_id
+    finally:
+        db.close()
+
+
+def test_emissao_portal_rejeitada_nao_marca_como_gerada(mei_client_id):
+    retorno_portal = {
+        "sucesso": False,
+        "canal": "portal_nacional",
+        "status_code": 400,
+        "etapa": "servico",
+        "mensagem": "Portal Nacional: Portal rejeitou a etapa Serviço",
+        "erros": ["ServicoPrestado.CodigoTributacaoNacional: Campo obrigatório"],
+    }
+    with patch.object(AdnService, "_executar_emissao_portal", return_value=retorno_portal):
+        res = _emitir(mei_client_id)
+
+    assert res["status_nota"] == "rejeitada"
+    assert res["canal_emissao"] is None
+    assert "rejeitou a etapa Serviço" in (res["ultimo_erro_envio"] or "")
+    assert res["erros"] == ["ServicoPrestado.CodigoTributacaoNacional: Campo obrigatório"]
+
+
+def test_emissao_portal_em_homologacao_nao_acessa_portal(mei_client_id):
+    with patch.object(AdnService, "_executar_emissao_portal") as mock_exec:
+        res = _emitir(mei_client_id, ambiente="homologacao")
+
+    mock_exec.assert_not_called()
+    assert res["status_nota"] == "fila_contingencia"
+    assert "apenas no ambiente de produção" in (res["ultimo_erro_envio"] or "")

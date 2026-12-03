@@ -1282,6 +1282,205 @@ class AdnService:
             pass
         return None
 
+    # --------------------------------------------------------------------------
+    # Emissão via Portal Nacional (usuário e senha — sem Certificado A1 / MEI)
+    # --------------------------------------------------------------------------
+
+    @staticmethod
+    def _client_pode_emitir_via_portal(client_db: Optional[Client]) -> bool:
+        """Cliente sem certificado A1 pode emitir pelo Portal Nacional se tiver usuário/CNPJ e senha web."""
+        if not client_db:
+            return False
+        login = (client_db.username or client_db.cnpj or "").strip()
+        senha = (client_db.password or "").strip()
+        return bool(login and senha)
+
+    @staticmethod
+    def _extrair_numero_nfse_da_chave(chave: Optional[str]) -> Optional[str]:
+        """Extrai o nNFSe (13 dígitos, posições 24-36) da chave de acesso de 50 dígitos."""
+        digits = clean_digits(chave or "")
+        if len(digits) != 50:
+            return None
+        try:
+            return str(int(digits[23:36]))
+        except ValueError:
+            return None
+
+    @classmethod
+    def _montar_dados_portal(
+        cls,
+        prestador: Dict[str, Any],
+        tomador: Dict[str, Any],
+        servico: Dict[str, Any],
+        tributacao_calc: Dict[str, Any],
+        data_competencia: Optional[str],
+    ) -> Dict[str, Any]:
+        """Converte prestador/tomador/serviço do nfse_manager nos campos de `DadosEmissaoPortal` (pynfse)."""
+        regime = str(prestador.get("regime") or "normal").strip().lower()
+        opcao_sn = {"mei": "2", "simples": "3"}.get(regime, "1")
+
+        tomador = tomador or {}
+        end = tomador.get("endereco") if isinstance(tomador.get("endereco"), dict) else {}
+        tomador_doc = clean_digits(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "")
+        tomador_cep = str(end.get("cep") or "").strip()
+        tomador_logradouro = str(end.get("logradouro") or "").strip()
+        # Para CNPJ (14 dígitos) o portal completa o endereço via AJAX; para CPF sem endereço,
+        # envia InformarEndereco=False para evitar erro de CEP/logradouro obrigatório.
+        tomador_informar_endereco = bool(tomador_cep or tomador_logradouro or len(tomador_doc) == 14)
+
+        valor_servico = cls._pick_float(
+            tributacao_calc.get("valor_servicos"),
+            servico.get("valor_servicos"),
+            servico.get("valor"),
+            default=0.0,
+        )
+        desc_incond = cls._pick_float(
+            servico.get("desconto_incondicionado"),
+            servico.get("valor_desconto_incondicionado"),
+            tributacao_calc.get("desconto_incondicionado"),
+            default=0.0,
+        )
+        desc_cond = cls._pick_float(
+            servico.get("desconto_condicionado"),
+            servico.get("valor_desconto_condicionado"),
+            tributacao_calc.get("desconto_condicionado"),
+            default=0.0,
+        )
+        iss_info = tributacao_calc.get("iss") if isinstance(tributacao_calc.get("iss"), dict) else {}
+        iss_retido = bool(servico.get("iss_retido") or iss_info.get("retido"))
+        aliquota_iss = cls._pick_float(servico.get("aliquota_iss"), iss_info.get("aliquota"), default=0.0)
+        info_comp = str(
+            servico.get("informacoes_complementares")
+            or servico.get("xInfComp")
+            or ""
+        ).strip()
+
+        return {
+            "data_competencia": data_competencia or None,
+            "prestador_inscricao": clean_digits(prestador.get("cnpj") or prestador.get("cpf") or "") or None,
+            "prestador_codigo_municipio": clean_digits(prestador.get("codigo_municipio") or "") or None,
+            "prestador_inscricao_municipal": str(prestador.get("inscricao_municipal") or ""),
+            "opcao_simples_nacional": opcao_sn,
+            "tomador_local_domicilio": 1 if tomador_doc else 0,
+            "tomador_inscricao": tomador_doc,
+            "tomador_nome": str(tomador.get("razao_social") or tomador.get("nome") or ""),
+            "tomador_inscricao_municipal": str(tomador.get("inscricao_municipal") or ""),
+            "tomador_telefone": str(tomador.get("fone") or tomador.get("telefone") or ""),
+            "tomador_email": str(tomador.get("email") or ""),
+            "tomador_informar_endereco": tomador_informar_endereco,
+            "tomador_cep": tomador_cep,
+            "tomador_codigo_municipio": clean_digits(end.get("codigo_municipio") or ""),
+            "tomador_bairro": str(end.get("bairro") or ""),
+            "tomador_logradouro": tomador_logradouro,
+            "tomador_numero": str(end.get("numero") or ""),
+            "tomador_complemento": str(end.get("complemento") or ""),
+            "codigo_municipio_prestacao": clean_digits(
+                servico.get("codigo_municipio_prestacao") or prestador.get("codigo_municipio") or ""
+            ),
+            "codigo_tributacao_nacional": clean_digits(servico.get("cTribNac") or ""),
+            "descricao_servico": str(servico.get("descricao") or servico.get("xDescServ") or ""),
+            "codigo_nbs": clean_digits(servico.get("cNBS") or ""),
+            "informacoes_complementares": info_comp,
+            "valor_servico": float(valor_servico or 0.0),
+            "valor_desconto_incondicionado": float(desc_incond) if desc_incond and desc_incond > 0 else None,
+            "valor_desconto_condicionado": float(desc_cond) if desc_cond and desc_cond > 0 else None,
+            "ha_retencao_issqn": "NAO" if regime == "mei" else ("SIM" if iss_retido else "NAO"),
+            "aliquota_issqn": float(aliquota_iss) if regime != "mei" and aliquota_iss and aliquota_iss > 0 else None,
+        }
+
+    @staticmethod
+    def _executar_emissao_portal(nfse_client: Any, dados_portal: Dict[str, Any]) -> Dict[str, Any]:
+        """Executa (de forma síncrona) o wizard de Nota Completa no Portal Nacional via `pynfse`.
+
+        Nunca reenvia automaticamente a etapa final: qualquer falha é devolvida como não emitida
+        para evitar NFS-e duplicada.
+        """
+        from pynfse.cliente_nfse import FalhaAutenticacaoError
+        from pynfse.portal_emitter import DadosEmissaoPortal, EmissorPortalNfse, ErroPortalEmissaoError
+
+        from app.services.html_xml_service import obter_html_e_gerar_xml_pdf
+
+        emissor = EmissorPortalNfse(nfse_client)
+        try:
+            res = emissor.emitir_nota_completa(DadosEmissaoPortal(**dados_portal), apenas_rascunho=False)
+        except FalhaAutenticacaoError as exc:
+            return {
+                "sucesso": False,
+                "canal": "portal_nacional",
+                "status_code": 401,
+                "mensagem": f"Usuário ou senha do Portal Nacional inválidos: {exc}",
+                "erros": [],
+            }
+        except ErroPortalEmissaoError as exc:
+            if exc.idr and exc.etapa != "emitir":
+                try:
+                    emissor.excluir_rascunho(exc.idr)
+                except Exception:
+                    pass
+            mensagem = str(exc)
+            if exc.etapa == "emitir":
+                mensagem = (
+                    f"{mensagem}. Confira em 'NFS-e Emitidas' no Portal Nacional antes de emitir novamente "
+                    "para evitar duplicidade."
+                )
+            return {
+                "sucesso": False,
+                "canal": "portal_nacional",
+                "status_code": 400,
+                "etapa": exc.etapa,
+                "mensagem": f"Portal Nacional: {mensagem}",
+                "erros": list(exc.erros_validacao or []),
+            }
+        except Exception as exc:
+            return {
+                "sucesso": False,
+                "canal": "portal_nacional",
+                "status_code": 0,
+                "mensagem": f"Falha de comunicação com o Portal Nacional: {exc}",
+                "erros": [],
+            }
+
+        xml_path: Optional[str] = None
+        pdf_path: Optional[str] = None
+        try:
+            nfse_client._tipo_consulta = "emitidas"
+            arquivos = obter_html_e_gerar_xml_pdf(
+                nfse_client, res.chave_acesso, "gerada", datetime.datetime.now()
+            )
+            if arquivos.get("xml_path"):
+                xml_path = to_storage_relative_path(Path(arquivos["xml_path"]), "downloads")
+            if arquivos.get("pdf_path"):
+                pdf_path = to_storage_relative_path(Path(arquivos["pdf_path"]), "downloads")
+        except Exception:
+            pass
+
+        return {
+            "sucesso": True,
+            "canal": "portal_nacional",
+            "status_code": 200,
+            "chave_acesso": res.chave_acesso,
+            "idr": res.idr,
+            "url_nota_emitida": res.url_nota_emitida,
+            "xml_path": xml_path,
+            "pdf_path": pdf_path,
+            "mensagem": "NFS-e emitida via Portal Nacional (usuário e senha).",
+        }
+
+    @classmethod
+    async def _emitir_via_portal_nacional(cls, client_db: Client, dados_portal: Dict[str, Any]) -> Dict[str, Any]:
+        """Emite a NFS-e pelo Portal Nacional em thread separada (o scraper é síncrono)."""
+        import asyncio
+
+        from app.api.deps import get_nfse_client
+
+        nfse_client = get_nfse_client(client_db)
+        try:
+            return await asyncio.to_thread(cls._executar_emissao_portal, nfse_client, dados_portal)
+        finally:
+            close = getattr(nfse_client, "close", None)
+            if callable(close):
+                close()
+
     @staticmethod
     def _resolver_tomador_e_servico(
         db: Session,
@@ -1444,36 +1643,72 @@ class AdnService:
             data_competencia=req.data_competencia,
         )
 
-        serie, numero, id_dps, xml_bruto = cls._prevalidar_e_construir_dps(
-            db=db,
-            client_db=client_db,
-            prestador=prestador,
-            tomador=tomador,
-            intermediario=req.intermediario,
-            servico=servico,
-            tributacao_calc=tributacao_calc,
-            req_serie=req.serie_dps,
-            req_numero=req.numero_dps,
-            data_competencia=req.data_competencia,
-            ambiente=ambiente,
-            substituicao=req.substituicao,
-            incluir_ibscbs=req.incluir_ibscbs,
-            xsd_error_title="XML da DPS falhou na validação XSD v1.01.",
+        vai_via_portal = bool(
+            req.transmitir
+            and signer is None
+            and cls._client_pode_emitir_via_portal(client_db)
+            and str(ambiente).strip().lower() == "producao"
         )
 
         cert_pem = None
         key_pem = None
-        xml_assinado = xml_bruto
         assinado_com_certificado = False
 
-        if signer is not None:
-            xml_assinado = signer.sign_xml(xml_bruto, tag_to_sign="infDPS")
-            cert_pem = signer.get_pem_certificate()
-            key_pem = signer.get_pem_private_key()
-            assinado_com_certificado = True
+        if vai_via_portal:
+            ctrib_portal = clean_digits(servico.get("cTribNac") or "")
+            desc_portal = str(servico.get("descricao") or servico.get("xDescServ") or "").strip()
+            val_portal = float(
+                cls._pick_float(
+                    tributacao_calc.get("valor_servicos"),
+                    servico.get("valor_servicos"),
+                    servico.get("valor"),
+                    default=0.0,
+                )
+                or 0.0
+            )
+            if len(ctrib_portal) != 6 or not desc_portal or val_portal <= 0:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Para emitir via Portal Nacional informe Código de Tributação Nacional (6 dígitos), "
+                        "descrição do serviço e valor maior que zero."
+                    ),
+                )
+            serie = str(req.serie_dps or (client_db.serie_dps_padrao if client_db else "900") or "900")
+            numero = 0
+            ts_portal = int(datetime.datetime.now(datetime.UTC).timestamp())
+            id_dps = f"PORTAL{clean_digits(prestador.get('cnpj') or '')}{ts_portal}"
+            xml_bruto = ""
+            xml_assinado = ""
+            validacao_pos: Dict[str, Any] = {"valido": True, "erros": [], "canal": "portal_nacional"}
+            xml_dps_path = None
+        else:
+            serie, numero, id_dps, xml_bruto = cls._prevalidar_e_construir_dps(
+                db=db,
+                client_db=client_db,
+                prestador=prestador,
+                tomador=tomador,
+                intermediario=req.intermediario,
+                servico=servico,
+                tributacao_calc=tributacao_calc,
+                req_serie=req.serie_dps,
+                req_numero=req.numero_dps,
+                data_competencia=req.data_competencia,
+                ambiente=ambiente,
+                substituicao=req.substituicao,
+                incluir_ibscbs=req.incluir_ibscbs,
+                xsd_error_title="XML da DPS falhou na validação XSD v1.01.",
+            )
 
-        validacao_pos = XsdValidator.validar_dps(xml_assinado)
-        xml_dps_path = cls._salvar_xml_disco(xml_assinado, "dps", f"{id_dps}.xml")
+            xml_assinado = xml_bruto
+            if signer is not None:
+                xml_assinado = signer.sign_xml(xml_bruto, tag_to_sign="infDPS")
+                cert_pem = signer.get_pem_certificate()
+                key_pem = signer.get_pem_private_key()
+                assinado_com_certificado = True
+
+            validacao_pos = XsdValidator.validar_dps(xml_assinado)
+            xml_dps_path = cls._salvar_xml_disco(xml_assinado, "dps", f"{id_dps}.xml")
 
         resultado_adn: Dict[str, Any] = {
             "sucesso": False,
@@ -1515,15 +1750,37 @@ class AdnService:
                     "erro_transporte": True,
                     "mensagem": f"Sem conexão com a Sefin/ADN. Nota salva na Fila de Contingência ({exc}).",
                 }
+        elif req.transmitir and not assinado_com_certificado and cls._client_pode_emitir_via_portal(client_db):
+            if str(ambiente).strip().lower() != "producao":
+                foi_para_contingencia = True
+                ultimo_erro_envio = (
+                    "Emissão via Portal Nacional (usuário e senha, sem certificado A1) está disponível "
+                    "apenas no ambiente de produção."
+                )
+            else:
+                tentativas_envio = 1
+                dados_portal = cls._montar_dados_portal(
+                    prestador=prestador,
+                    tomador=tomador,
+                    servico=servico,
+                    tributacao_calc=tributacao_calc,
+                    data_competencia=req.data_competencia,
+                )
+                resultado_adn = await cls._emitir_via_portal_nacional(client_db, dados_portal)
+                if not resultado_adn.get("sucesso"):
+                    foi_rejeitada = True
+                    ultimo_erro_envio = str(resultado_adn.get("mensagem") or "Falha na emissão via Portal Nacional.")
+                    erros_sefin_list = list(resultado_adn.get("erros") or [])
         elif req.transmitir and not assinado_com_certificado:
             foi_para_contingencia = True
             ultimo_erro_envio = "Aguardando certificado A1 para assinatura e transmissão."
 
+        emitida_via_portal = bool(resultado_adn.get("sucesso") and resultado_adn.get("canal") == "portal_nacional")
         chave_gerada = resultado_adn.get("chave_acesso") or id_dps.replace("DPS", "").ljust(50, "0")[:50]
         reforma = tributacao_calc.get("reforma_tributaria") or {}
         iss_info = tributacao_calc.get("iss") or {}
 
-        if client_db and (client_db.ultimo_numero_dps or 0) < int(numero):
+        if client_db and not vai_via_portal and (client_db.ultimo_numero_dps or 0) < int(numero):
             client_db.ultimo_numero_dps = int(numero)
             db.add(client_db)
 
@@ -1539,13 +1796,14 @@ class AdnService:
         xml_nfse_path = None
         if resultado_adn.get("nfse_xml"):
             xml_nfse_path = cls._salvar_xml_disco(resultado_adn["nfse_xml"], "nfse", f"{chave_gerada}.xml")
+        elif emitida_via_portal and resultado_adn.get("xml_path"):
+            xml_nfse_path = resultado_adn["xml_path"]
 
         xml_principal_path = xml_nfse_path or xml_dps_path
-        pdf_gerado_path = (
-            cls._gerar_pdf_danfse(xml_principal_path, chave_gerada, status="NORMAL")
-            if status_nota != "rejeitada"
-            else None
-        )
+        pdf_gerado_path = resultado_adn.get("pdf_path") if emitida_via_portal else None
+        if not pdf_gerado_path and status_nota != "rejeitada":
+            pdf_gerado_path = cls._gerar_pdf_danfse(xml_principal_path, chave_gerada, status="NORMAL")
+        numero_nota = (cls._extrair_numero_nfse_da_chave(chave_gerada) if emitida_via_portal else None) or str(numero)
 
         existing_inv = db.query(Invoice).filter(Invoice.chave == chave_gerada).first()
         ch_substituida = clean_digits((req.substituicao or {}).get("chSubstda")) or None
@@ -1568,7 +1826,7 @@ class AdnService:
         if not existing_inv:
             nova_nota = Invoice(
                 client_id=client_db.id if client_db else None,
-                numero=str(numero),
+                numero=numero_nota,
                 chave=chave_gerada,
                 status=status_nota,
                 tipo="emitidas",
@@ -1645,6 +1903,7 @@ class AdnService:
             "chave_acesso": chave_gerada,
             "status_nota": status_nota,
             "assinado_com_certificado": assinado_com_certificado,
+            "canal_emissao": "portal_nacional" if emitida_via_portal else ("adn" if assinado_com_certificado else None),
             "validacao_xsd": validacao_pos,
             "tributacao": tributacao_calc,
             "xml_dps_path": xml_dps_path,

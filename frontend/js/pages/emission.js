@@ -72,10 +72,99 @@ function escapeHtml(str) {
         .replace(/"/g, '&quot;');
 }
 
+export function getSelectedClient() {
+    const clientId = String(state.getGlobalClientId() || '');
+    if (!clientId) return null;
+    return (state.clients || []).find(c => String(c.id) === clientId) || null;
+}
+
+export function getSelectedClientRegime() {
+    const client = getSelectedClient();
+    const reg = String(client?.regime_tributario || 'normal').trim().toLowerCase();
+    return ['mei', 'simples', 'normal'].includes(reg) ? reg : 'normal';
+}
+
+export function isSelectedClientPortalMode() {
+    const client = getSelectedClient();
+    if (!client) return false;
+    const temCert = Boolean((client.cert_path || '').trim()) && client.status_certificado !== 'nao_configurado';
+    return !temCert;
+}
+
+let lastSyncedClientIdForAmbiente = null;
+
+export function syncEmissionChannelBanner() {
+    const banner = document.getElementById('em-portal-mode-banner');
+    const bannerText = document.getElementById('em-portal-mode-banner-text');
+    const label = document.getElementById('em-transmitir-label');
+    const ambEl = document.getElementById('em-ambiente');
+    const client = getSelectedClient();
+    const portalMode = isSelectedClientPortalMode();
+    const regime = getSelectedClientRegime();
+    const isMei = regime === 'mei';
+
+    // Ao trocar de empresa, pré-seleciona o ambiente padrão salvo no cadastro do cliente
+    const currentClientId = client ? String(client.id) : '';
+    if (ambEl && currentClientId !== lastSyncedClientIdForAmbiente) {
+        lastSyncedClientIdForAmbiente = currentClientId;
+        const defaultAmb = client?.ambiente_padrao || 'homologacao';
+        ambEl.value = defaultAmb;
+    }
+
+    const ambienteAtual = ambEl?.value || client?.ambiente_padrao || 'homologacao';
+    const portalBloqueadoHomolog = portalMode && ambienteAtual !== 'producao';
+
+    if (banner) {
+        banner.style.display = (portalMode || isMei) ? 'block' : 'none';
+        banner.style.background = portalBloqueadoHomolog ? 'rgba(245, 158, 11, 0.12)' : 'rgba(59,130,246,0.10)';
+        banner.style.borderColor = portalBloqueadoHomolog ? 'rgba(245, 158, 11, 0.45)' : 'rgba(59,130,246,0.35)';
+    }
+    if (bannerText) {
+        if (portalMode && isMei) {
+            bannerText.innerHTML = portalBloqueadoHomolog
+                ? 'Empresa <strong>MEI (SIMEI)</strong>: alíquota e retenções zeradas. Para emitir pelo Portal Nacional, mude o <strong>Ambiente de Emissão</strong> abaixo para <strong>Produção</strong>.'
+                : 'Empresa <strong>MEI (SIMEI)</strong>: alíquota e retenções zeradas. Pronto para emissão completa em <strong>Produção</strong> pelo Portal Nacional.';
+        } else if (portalMode) {
+            bannerText.innerHTML = portalBloqueadoHomolog
+                ? 'Para emitir pelo Portal Nacional (usuário e senha), mude o <strong>Ambiente de Emissão</strong> abaixo para <strong>Produção</strong>.'
+                : 'Pronto para emissão completa em <strong>Produção</strong> pelo Portal Nacional (usuário e senha).';
+        } else if (isMei) {
+            bannerText.innerHTML = 'Empresa enquadrada como <strong>MEI (SIMEI)</strong>: ISS fixo no DAS-MEI — alíquota e retenções zeradas na NFS-e.';
+        }
+    }
+    if (label) {
+        label.textContent = portalMode
+            ? 'Transmitir imediatamente via Portal Nacional (Usuário e Senha)'
+            : 'Transmitir imediatamente ao ADN / Sefin (mTLS)';
+    }
+
+    const aliqEl = document.getElementById('em-aliq-iss');
+    const issRetEl = document.getElementById('em-iss-retido');
+    const retFedEl = document.getElementById('em-reter-federais');
+    if (aliqEl) {
+        if (isMei) {
+            aliqEl.value = '0';
+            aliqEl.disabled = true;
+        } else {
+            aliqEl.disabled = false;
+            if (aliqEl.value === '0') aliqEl.value = '2';
+        }
+    }
+    if (issRetEl) {
+        if (isMei) issRetEl.checked = false;
+        issRetEl.disabled = isMei;
+    }
+    if (retFedEl) {
+        if (isMei) retFedEl.checked = false;
+        retFedEl.disabled = isMei;
+    }
+}
+
 export async function initEmissionPage() {
     // Substitui os <select> nativos por dropdowns próprios (evita seleção
     // acidental no mesmo clique que abre o popup nativo no Linux/GTK).
     enhanceSelects(document.getElementById('page-emission'));
+    syncEmissionChannelBanner();
     await Promise.all([
         loadCatalogOptions(),
         loadSavedCustomersAndServices(),
@@ -194,6 +283,8 @@ async function loadCatalogOptions() {
 }
 
 export async function loadSavedCustomersAndServices() {
+    syncEmissionChannelBanner();
+    recalculateEmissionPreview();
     const clientId = state.getGlobalClientId();
     const qs = clientId ? `?client_id=${clientId}` : '';
     try {
@@ -843,6 +934,7 @@ export async function saveCurrentServiceFromEmission() {
     if (!titulo) return;
     try {
         const clientId = state.getGlobalClientId();
+        const isMei = getSelectedClientRegime() === 'mei';
         const nbsVal = document.getElementById('em-cnbs-select')?.value || document.getElementById('em-cnbs')?.value || '115021000';
         const created = await api('/service-items', 'POST', {
             client_id: clientId ? parseInt(clientId, 10) : null,
@@ -853,9 +945,9 @@ export async function saveCurrentServiceFromEmission() {
             c_nbs: nbsVal.replace(/\D/g, ''),
             c_class_trib: document.getElementById('em-cclasstrib')?.value || '000001',
             c_ind_op: document.getElementById('em-cindop')?.value || '100301',
-            aliquota_iss: parseFloat(document.getElementById('em-aliq-iss')?.value || '2'),
-            iss_retido: document.getElementById('em-iss-retido')?.checked || false,
-            reter_federais: document.getElementById('em-reter-federais')?.checked || false,
+            aliquota_iss: isMei ? 0 : parseFloat(document.getElementById('em-aliq-iss')?.value || '2'),
+            iss_retido: isMei ? false : (document.getElementById('em-iss-retido')?.checked || false),
+            reter_federais: isMei ? false : (document.getElementById('em-reter-federais')?.checked || false),
         });
         await loadSavedCustomersAndServices();
         const avisos = (created.avisos_fiscais || []).map(a => `• [${a.codigo}] ${a.mensagem}`).join('\n');
@@ -875,13 +967,15 @@ export async function recalculateEmissionPreview() {
     if (!valor || valor <= 0) return;
     syncEmissionCollapsibleSummaries();
 
-    const aliqIss = parseFloat(document.getElementById('em-aliq-iss')?.value || '2');
+    const regimePrestador = getSelectedClientRegime();
+    const isMei = regimePrestador === 'mei';
+    const aliqIss = isMei ? 0 : parseFloat(document.getElementById('em-aliq-iss')?.value || '2');
     const cClassTrib = document.getElementById('em-cclasstrib')?.value || '000001';
     const cIndOp = document.getElementById('em-cindop')?.value || '100301';
     const cTribNac = document.getElementById('em-ctribnac')?.value || '010101';
     const cNBS = (document.getElementById('em-cnbs-select')?.value || document.getElementById('em-cnbs')?.value || '115021000').replace(/\D/g, '');
-    const issRetido = document.getElementById('em-iss-retido')?.checked || false;
-    const reterFed = document.getElementById('em-reter-federais')?.checked || false;
+    const issRetido = isMei ? false : (document.getElementById('em-iss-retido')?.checked || false);
+    const reterFed = isMei ? false : (document.getElementById('em-reter-federais')?.checked || false);
     const compIso = getEmissionCompetenciaIso();
 
     try {
@@ -908,7 +1002,7 @@ export async function recalculateEmissionPreview() {
         const [calc, valid] = await Promise.all([
             api('/tax/calculate', 'POST', {
                 valor_servicos: valorParaCalculo,
-                regime_prestador: 'normal',
+                regime_prestador: regimePrestador,
                 cClassTrib,
                 cIndOp,
                 cTribNac,
@@ -951,9 +1045,9 @@ export async function recalculateEmissionPreview() {
         }
 
         document.getElementById('prev-valor-bruto').innerText = fmtBRL(calc.valor_servicos);
-        document.getElementById('prev-aliq-iss').innerText = calc.iss?.aliquota || aliqIss;
+        document.getElementById('prev-aliq-iss').innerText = isMei ? '0' : (calc.iss?.aliquota ?? aliqIss);
         document.getElementById('prev-valor-iss').innerText = fmtBRL(calc.iss?.valor || 0);
-        document.getElementById('prev-ret-fed').innerText = fmtBRL(calc.retencoes_federais?.total_retencoes_federais || 0);
+        document.getElementById('prev-ret-fed').innerText = fmtBRL(calc.retencoes_federais?.total_retencoes_federais ?? calc.retencoes_federais?.total ?? 0);
         document.getElementById('prev-vbc-ibscbs').innerText = fmtBRL(calc.reforma_tributaria?.vBC || 0);
         document.getElementById('prev-valor-ibs').innerText = fmtBRL(calc.reforma_tributaria?.valor_ibs || 0);
         document.getElementById('prev-valor-cbs').innerText = fmtBRL(calc.reforma_tributaria?.valor_cbs || 0);
@@ -965,9 +1059,12 @@ export async function recalculateEmissionPreview() {
 
 function buildEmissionRequestPayload(transmitir = true) {
     const clientId = state.getGlobalClientId();
+    const isMei = getSelectedClientRegime() === 'mei';
+    const ambiente = document.getElementById('em-ambiente')?.value || getSelectedClient()?.ambiente_padrao || 'homologacao';
     const nbsVal = (document.getElementById('em-cnbs-select')?.value || document.getElementById('em-cnbs')?.value || '115021000').replace(/\D/g, '');
     return {
         client_id: clientId ? parseInt(clientId, 10) : null,
+        ambiente,
         serie_dps: document.getElementById('em-serie')?.value || '900',
         transmitir,
         enviar_email: document.getElementById('em-enviar-email')?.checked || false,
@@ -998,9 +1095,9 @@ function buildEmissionRequestPayload(transmitir = true) {
             indop: document.getElementById('em-cindop')?.value || '100301',
             descricao: document.getElementById('em-descricao')?.value || 'Servicos prestados',
             valor: parseFloat(document.getElementById('em-valor')?.value || '1500'),
-            aliquota_iss: parseFloat(document.getElementById('em-aliq-iss')?.value || '2'),
-            iss_retido: document.getElementById('em-iss-retido')?.checked || false,
-            reter_federais: document.getElementById('em-reter-federais')?.checked || false,
+            aliquota_iss: isMei ? 0 : parseFloat(document.getElementById('em-aliq-iss')?.value || '2'),
+            iss_retido: isMei ? false : (document.getElementById('em-iss-retido')?.checked || false),
+            reter_federais: isMei ? false : (document.getElementById('em-reter-federais')?.checked || false),
             ...(getImovelPayloadFromForm() ? { imovel: getImovelPayloadFromForm(), temImovel: true } : {}),
         },
     };
@@ -1033,24 +1130,42 @@ export async function submitEmitirDps() {
         return;
     }
     const transmitir = document.getElementById('em-transmitir')?.checked ?? true;
+    const viaPortalMode = isSelectedClientPortalMode();
     try {
-        showTaskToast('Emitindo NFS-e', 'Assinando DPS v1.01, validando XSD e transmitindo ao ADN...', { autoProgress: true });
+        showTaskToast(
+            'Emitindo NFS-e',
+            viaPortalMode
+                ? 'Transmitindo nota completa pelo Portal Nacional (usuário e senha)...'
+                : 'Assinando DPS v1.01, validando XSD e transmitindo ao ADN...',
+            { autoProgress: true }
+        );
         const payload = buildEmissionRequestPayload(transmitir);
         const res = await api('/adn/dps/emitir', 'POST', payload);
         completeTaskToast('DPS Processada', 'Emissão processada com sucesso!', 4500);
         await loadFilaContingencia();
         if (res.status_nota === 'gerada') {
+            const viaPortal = res.canal_emissao === 'portal_nacional';
             await uiAlert({
                 title: 'NFS-e Autorizada!',
-                message: 'Nota Fiscal de Serviço eletrônica autorizada com sucesso no ADN.',
+                message: viaPortal
+                    ? 'NFS-e emitida com sucesso pelo Portal Nacional (usuário e senha, sem certificado A1).'
+                    : 'Nota Fiscal de Serviço eletrônica autorizada com sucesso no ADN.',
                 infoBadge: `Chave: ${res.chave_acesso}`,
                 infoMono: true,
                 variant: 'success',
             });
+        } else if (res.status_nota === 'rejeitada') {
+            await uiAlert({
+                title: 'NFS-e não emitida',
+                message: res.ultimo_erro_envio || 'A emissão foi rejeitada. Revise os dados e tente novamente.',
+                variant: 'error',
+            });
         } else if (res.status_nota === 'fila_contingencia') {
             await uiAlert({
                 title: 'Salva na Fila de Contingência',
-                message: 'Nota validada e salva na Fila de Contingência para envio posterior.',
+                message: res.ultimo_erro_envio
+                    ? `Nota validada e salva na Fila de Contingência. Motivo: ${res.ultimo_erro_envio}`
+                    : 'Nota validada e salva na Fila de Contingência para envio posterior.',
                 infoBadge: `ID DPS: ${res.id_dps}`,
                 infoMono: true,
                 variant: 'warning',

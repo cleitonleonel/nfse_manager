@@ -358,10 +358,23 @@
         </div>
       </div>
 
+      <div id="em-portal-mode-banner" style="display:none; margin-bottom:14px; padding:10px 12px; border-radius:8px; background:rgba(59,130,246,0.10); border:1px solid rgba(59,130,246,0.35); font-size:12px; line-height:1.45; color:var(--text1);">
+        <strong style="color:var(--accent); display:block; margin-bottom:2px;">Modo Portal Nacional (Usuário e Senha — sem Certificado A1)</strong>
+        <span id="em-portal-mode-banner-text">Emissão completa diretamente pelo Portal Nacional. Requer ambiente <strong>Produção</strong>.</span>
+      </div>
+
+      <div class="form-group" style="margin-bottom:12px;">
+        <label class="form-label" for="em-ambiente" style="font-size:12px;">Ambiente de Emissão</label>
+        <select id="em-ambiente" class="form-input" onchange="App.syncEmissionChannelBanner()">
+          <option value="homologacao">Homologação (Testes)</option>
+          <option value="producao">Produção (Nota Fiscal Real)</option>
+        </select>
+      </div>
+
       <div style="margin-bottom:16px; display:flex; flex-direction:column; gap:8px;">
         <label class="form-check-inline" style="min-height:unset; padding:2px 0;">
           <input type="checkbox" id="em-transmitir" checked>
-          <span>Transmitir imediatamente ao ADN / Sefin (mTLS)</span>
+          <span id="em-transmitir-label">Transmitir imediatamente ao ADN / Sefin (mTLS)</span>
         </label>
         <label class="form-check-inline" style="min-height:unset; padding:2px 0;">
           <input type="checkbox" id="em-enviar-email">
