@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.6.0 (2026-12-03)
+
+Comparativo a partir de `v0.5.3`.
+
+### Destaques
+
+Redesenho completo Material Design 3 com tabelas mobile em cards responsivos, simplificação das 7 telas, grupos/importação com prévia de tomadores, conferência de lacunas DPS, estorno em lote (e101101), diagnóstico LGPD (ZIP) e locação de imóveis (LC 214/2025).
+
+### Novas Funcionalidades
+
+- `c1933b1` feat: redesenha telas com Material Design 3, tabelas mobile em cards e equipe NFSe Design Studio (cleiton)
+- `868034c` feat: implementa tomadores em massa/grupos, conferência DPS, estorno em lote, diagnóstico LGPD, locação LC 214/2025 e tour visual (cleiton)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 2 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 12 arquivo(s)
+- **Documentação**: 2 arquivo(s)
+- **Frontend SPA**: 25 arquivo(s)
+- **CI/CD & Automação**: 1 arquivo(s)
+- **Testes Automatizados**: 4 arquivo(s)
+
 ## v0.5.3 (2026-12-01)
 
 Comparativo a partir de `v0.5.2`.

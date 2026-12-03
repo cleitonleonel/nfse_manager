@@ -2,6 +2,76 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.6.0  (Data: 2026-12-03 11:00:03)
+Base anterior: v0.5.3 (tag: v0.5.3)
+Commits incluidos: 2 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Redesenho completo Material Design 3 com tabelas mobile em cards responsivos, simplificação das 7 telas, grupos/importação com prévia de tomadores, conferência de lacunas DPS, estorno em lote (e101101), diagnóstico LGPD (ZIP) e locação de imóveis (LC 214/2025).
+
+Resumo git (v0.5.3..HEAD): 46 files changed, 6680 insertions(+), 1158 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Novas Funcionalidades (2):
+      - [c1933b1] (2026-12-03) feat: redesenha telas com Material Design 3, tabelas mobile em cards e equipe NFSe Design Studio — cleiton
+      - [868034c] (2026-12-03) feat: implementa tomadores em massa/grupos, conferência DPS, estorno em lote, diagnóstico LGPD, locação LC 214/2025 e tour visual — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [Raiz & Configuração] (2 arquivos)
+      M          AGENTS.md
+      M          README.md
+  [Backend (API, Serviços & Banco)] (12 arquivos)
+      M          backend/app/api/routers/audit.py
+      M          backend/app/api/routers/emission.py
+      M          backend/app/api/routers/registry.py
+      M          backend/app/api/routers/system.py
+      M          backend/app/api/routers/tax.py
+      A          backend/app/core/lgpd.py
+      M          backend/app/core/spreadsheets.py
+      M          backend/app/main.py
+      M          backend/app/models.py
+      M          backend/app/schemas.py
+      M          backend/app/services/adn_service.py
+      A          backend/migrations/versions/0009_add_customer_group.py
+  [Documentação] (2 arquivos)
+      M          docs/api-referencia.md
+      A          docs/assets/screenshots/nfse-manager-tour.gif
+  [Frontend SPA] (25 arquivos)
+      M          frontend/css/components/dropdowns.css
+      M          frontend/css/components/modals.css
+      M          frontend/css/components/tables.css
+      M          frontend/css/components/utils.css
+      M          frontend/css/layout.css
+      M          frontend/css/pages/dashboard.css
+      M          frontend/css/pages/emission.css
+      M          frontend/css/variables.css
+      M          frontend/index.html
+      M          frontend/js/core/router.js
+      M          frontend/js/core/ui.js
+      M          frontend/js/main.js
+      M          frontend/js/pages/about.js
+      M          frontend/js/pages/batch.js
+      M          frontend/js/pages/clients.js
+      M          frontend/js/pages/emission.js
+      M          frontend/js/pages/invoices.js
+      M          frontend/js/pages/users.js
+      M          frontend/views/about.html
+      M          frontend/views/clients.html
+      M          frontend/views/dashboard.html
+      M          frontend/views/emission.html
+      M          frontend/views/help.html
+      M          frontend/views/invoices.html
+      M          frontend/views/users.html
+  [CI/CD & Automação] (1 arquivos)
+      A          scripts/visual_qa_audit.py
+  [Testes Automatizados] (4 arquivos)
+      A          tests/test_m1_customers_groups_import.py
+      A          tests/test_m2_dps_reconcile_and_batch_cancel.py
+      A          tests/test_m3_lgpd_diagnostics_and_audit_export.py
+      A          tests/test_m4_locacao_imoveis_xsd.py
+
+================================================================================
 VERSAO v0.5.3  (Data: 2026-12-01 17:56:23)
 Base anterior: v0.5.2 (tag: v0.5.2)
 Commits incluidos: 1 | Arquivos pendentes no workspace: 0
