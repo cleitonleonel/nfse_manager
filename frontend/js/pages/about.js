@@ -983,15 +983,40 @@ export async function saveAutoBackupSettings() {
     }
 }
 
-export async function downloadSystemBackup() {
-    const btn = document.getElementById('btn-system-backup');
-    const orig = btn ? btn.innerText : 'Baixar Backup (.zip)';
+export async function downloadSystemBackup(encrypted = false) {
+    let backupPassword = '';
+    if (encrypted) {
+        const pwd = await uiPrompt({
+            title: 'Proteger Backup com Senha (AES-256-GCM)',
+            message: 'Defina uma senha forte (mín. 6 caracteres) para cifrar o pacote .nfsebak. Guarde esta senha: sem ela não será possível restaurar o arquivo.',
+            placeholder: 'Digite a senha de proteção do backup',
+            inputType: 'password',
+            confirmText: 'Gerar Backup Cifrado',
+        });
+        if (!pwd) return;
+        if (pwd.trim().length < 6) {
+            await uiAlert({ title: 'Senha muito curta', message: 'Informe pelo menos 6 caracteres para proteger o backup.', variant: 'warning' });
+            return;
+        }
+        backupPassword = pwd.trim();
+    }
+
+    const btnId = encrypted ? 'btn-system-backup-encrypted' : 'btn-system-backup';
+    const btn = document.getElementById(btnId);
+    const orig = btn ? btn.innerText : (encrypted ? 'Backup Cifrado (.nfsebak)' : 'Baixar Backup (.zip)');
     if (btn) { btn.disabled = true; btn.innerText = 'Gerando backup...'; }
 
     try {
-        showTaskToast('Backup do Sistema', 'Compactando banco de dados e certificados A1...', { autoProgress: true });
+        showTaskToast(
+            encrypted ? 'Backup Cifrado (AES-256)' : 'Backup do Sistema',
+            encrypted ? 'Compactando e cifrando banco e certificados A1...' : 'Compactando banco de dados e certificados A1...',
+            { autoProgress: true }
+        );
+        const headers = {};
+        if (backupPassword) headers['X-Backup-Password'] = backupPassword;
         const res = await authFetch('/api/system/backup?include_certs=true', {
             method: 'POST',
+            headers,
         });
         if (!res.ok) {
             let errMsg = await res.text();
@@ -1004,7 +1029,8 @@ export async function downloadSystemBackup() {
         const blob = await res.blob();
         const cd = res.headers.get('Content-Disposition') || '';
         const match = cd.match(/filename="?([^";]+)"?/i);
-        const filename = match ? match[1] : `backup_nfse_${new Date().toISOString().slice(0, 10)}.zip`;
+        const ext = encrypted ? 'nfsebak' : 'zip';
+        const filename = match ? match[1] : `backup_nfse_${new Date().toISOString().slice(0, 10)}.${ext}`;
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -1029,6 +1055,20 @@ export async function uploadRestoreBackup(inputEl) {
     if (!file) return;
     inputEl.value = '';
 
+    const isEncryptedFile = /\.nfsebak$/i.test(file.name || '');
+    let password = '';
+    if (isEncryptedFile) {
+        const pwd = await uiPrompt({
+            title: 'Senha do Backup Cifrado',
+            message: `O arquivo "${file.name}" está protegido com criptografia AES-256-GCM. Informe a senha para restaurar:`,
+            placeholder: 'Senha do backup',
+            inputType: 'password',
+            confirmText: 'Continuar',
+        });
+        if (!pwd) return;
+        password = pwd.trim();
+    }
+
     const confirmed = await uiConfirm({
         title: 'Restaurar Backup do Sistema',
         message: `Deseja restaurar o arquivo "${file.name}"? Os dados atuais serão substituídos após a criação automática de um snapshot de segurança pré-restore.`,
@@ -1039,9 +1079,10 @@ export async function uploadRestoreBackup(inputEl) {
     if (!confirmed) return;
 
     try {
-        showTaskToast('Restaurando Backup', 'Validando integridade do pacote ZIP e restaurando dados...', { autoProgress: true });
+        showTaskToast('Restaurando Backup', 'Validando integridade do pacote e restaurando dados...', { autoProgress: true });
         const formData = new FormData();
         formData.append('file', file);
+        if (password) formData.append('password', password);
         const res = await api('/system/restore', 'POST', formData);
         completeTaskToast(
             'Restauração Concluída',

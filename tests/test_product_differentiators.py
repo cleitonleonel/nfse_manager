@@ -270,3 +270,48 @@ def test_auto_backup_forbidden_for_operator(diff_clients):
         client.put("/api/system/auto-backup", headers=op_h, json={"enabled": True, "interval_days": 7, "retention": 5}).status_code
         == 403
     )
+
+
+def test_encrypted_backup_zip_roundtrip_and_wrong_password(diff_clients):
+    """Backup cifrado (.nfsebak AES-256-GCM) valida senha mínima, bloqueia senha errada e restaura com sucesso."""
+    # Senha curta (<6 chars) -> 400
+    r_short = client.post("/api/system/backup?include_certs=false", headers={"X-Backup-Password": "123"})
+    assert r_short.status_code == 400
+
+    # Gera backup cifrado com senha forte
+    r_enc = client.post(
+        "/api/system/backup?include_certs=false",
+        headers={"X-Backup-Password": "SenhaForteBackup#2026"},
+    )
+    assert r_enc.status_code == 200, r_enc.text
+    assert ".nfsebak" in r_enc.headers.get("content-disposition", "")
+    enc_bytes = r_enc.content
+    assert enc_bytes.startswith(b"NFSE_BAK_ENC_V1:")
+    # Garante que NÃO é um ZIP legível em claro
+    assert not enc_bytes.startswith(b"PK")
+
+    # Restore sem senha -> 400
+    r_no_pwd = client.post(
+        "/api/system/restore",
+        files={"file": ("backup.nfsebak", enc_bytes, "application/octet-stream")},
+    )
+    assert r_no_pwd.status_code == 400
+    assert "criptografado" in r_no_pwd.text.lower()
+
+    # Restore com senha errada -> 400
+    r_wrong = client.post(
+        "/api/system/restore",
+        files={"file": ("backup.nfsebak", enc_bytes, "application/octet-stream")},
+        data={"password": "SenhaErradaQualquer"},
+    )
+    assert r_wrong.status_code == 400
+    assert "incorreta" in r_wrong.text.lower()
+
+    # Restore com senha correta -> 200
+    r_ok = client.post(
+        "/api/system/restore",
+        files={"file": ("backup.nfsebak", enc_bytes, "application/octet-stream")},
+        data={"password": "SenhaForteBackup#2026"},
+    )
+    assert r_ok.status_code == 200, r_ok.text
+    assert r_ok.json().get("restored") is True or "restored_tables" in r_ok.json()

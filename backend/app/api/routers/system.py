@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 import httpx2 as httpx
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -1077,10 +1077,11 @@ def update_auto_backup_settings(
 def create_system_backup(
     request: Request,
     include_certs: bool = Query(True, description="Incluir arquivos de certificados A1 no pacote ZIP"),
+    x_backup_password: str | None = Header(None, alias="X-Backup-Password"),
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin_user),
 ):
-    """Gera e baixa backup portátil (.zip) do banco e certificados sem incluir `.env` ou chaves mestras."""
+    """Gera e baixa backup portátil (.zip ou .nfsebak cifrado AES-256-GCM) sem incluir `.env` ou chaves mestras."""
     import io
 
     zip_bytes, filename, manifest = create_backup_zip(
@@ -1088,6 +1089,7 @@ def create_system_backup(
         include_certs=include_certs,
         prefix="backup_nfse",
         save_local_copy=True,
+        password=x_backup_password,
     )
     AuditService.record(
         db,
@@ -1095,20 +1097,22 @@ def create_system_backup(
         entity_type="system",
         entity_id=filename,
         current_user=admin,
-        summary=f"Backup do sistema gerado ({filename}, {len(zip_bytes)} bytes).",
+        summary=f"Backup do sistema gerado ({filename}, {len(zip_bytes)} bytes, cifrado={manifest.get('encrypted')}).",
         details={
             "filename": filename,
             "size_bytes": len(zip_bytes),
             "includes_certs": include_certs,
+            "encrypted": bool(manifest.get("encrypted")),
             "table_counts": manifest.get("table_counts"),
         },
         status="success",
         ip_address=get_client_ip(request),
         commit=True,
     )
+    media_type = "application/octet-stream" if manifest.get("encrypted") else "application/zip"
     return StreamingResponse(
         io.BytesIO(zip_bytes),
-        media_type="application/zip",
+        media_type=media_type,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
@@ -1117,10 +1121,11 @@ def create_system_backup(
 async def restore_system_backup(
     request: Request,
     file: UploadFile = File(...),
+    password: str | None = Form(None),
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin_user),
 ):
-    """Restaura um backup ZIP gerado pelo NFSe Manager Pro (com validação anti-Zip-Slip e snapshot pré-restore)."""
+    """Restaura um backup ZIP (ou .nfsebak cifrado AES-256-GCM) com validação anti-Zip-Slip e snapshot pré-restore."""
     chunks = bytearray()
     while True:
         chunk = await file.read(1024 * 1024)
@@ -1136,7 +1141,7 @@ async def restore_system_backup(
     admin_role = getattr(admin, "role", "admin")
     db.rollback()
 
-    result = restore_backup_zip(engine, bytes(chunks))
+    result = restore_backup_zip(engine, bytes(chunks), password=password)
     db.expire_all()
 
     actor_snapshot = User(id=admin_id, username=admin_username, role=admin_role, is_active=1)

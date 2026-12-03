@@ -14,10 +14,15 @@ import datetime as dt
 import io
 import json
 import logging
+import os
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import zipfile
 
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from fastapi import HTTPException
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
@@ -60,9 +65,15 @@ def _serialize_cell(value: Any) -> Any:
     return value
 
 
+def _iter_backup_files(backups_dir: Path):
+    for p in backups_dir.iterdir():
+        if p.is_file() and p.suffix.lower() in (".zip", ".nfsebak"):
+            yield p
+
+
 def _rotate_backups(backups_dir: Path, keep: int = MAX_ROTATED_BACKUPS) -> None:
     files = sorted(
-        (p for p in backups_dir.glob("*.zip") if p.is_file()),
+        _iter_backup_files(backups_dir),
         key=lambda p: p.stat().st_mtime,
         reverse=True,
     )
@@ -77,7 +88,7 @@ def list_local_backups() -> List[Dict[str, Any]]:
     backups_dir = get_backups_dir()
     items = []
     for p in sorted(
-        (x for x in backups_dir.glob("*.zip") if x.is_file()),
+        _iter_backup_files(backups_dir),
         key=lambda x: x.stat().st_mtime,
         reverse=True,
     ):
@@ -86,6 +97,7 @@ def list_local_backups() -> List[Dict[str, Any]]:
             {
                 "filename": p.name,
                 "size_bytes": stat.st_size,
+                "encrypted": p.suffix.lower() == ".nfsebak",
                 "created_at": dt.datetime.fromtimestamp(stat.st_mtime, tz=dt.UTC).isoformat(),
             }
         )
@@ -107,17 +119,87 @@ def _dump_database_logical(db_engine: Engine) -> Dict[str, List[Dict[str, Any]]]
     return dump
 
 
+ENCRYPTED_BACKUP_MAGIC = b"NFSE_BAK_ENC_V1:"
+_PBKDF2_ITERATIONS = 390_000
+_SALT_LEN = 16
+_NONCE_LEN = 12
+
+
+def is_encrypted_backup_bytes(raw: bytes) -> bool:
+    """Retorna True se o payload de backup usa o envelope cifrado AES-256-GCM (NFSE_BAK_ENC_V1:)."""
+    return bool(raw and raw.startswith(ENCRYPTED_BACKUP_MAGIC))
+
+
+def _derive_backup_key(password: str, salt: bytes) -> bytes:
+    kdf = PBKDF2HMAC(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=salt,
+        iterations=_PBKDF2_ITERATIONS,
+    )
+    return kdf.derive(password.encode("utf-8"))
+
+
+def encrypt_backup_bytes(zip_bytes: bytes, password: str) -> bytes:
+    """Envelopa o ZIP de backup com AES-256-GCM + PBKDF2-HMAC-SHA256 (390k iterações)."""
+    pwd = (password or "").strip()
+    if len(pwd) < 6:
+        raise HTTPException(
+            status_code=400,
+            detail="A senha de proteção do backup deve ter pelo menos 6 caracteres.",
+        )
+    salt = os.urandom(_SALT_LEN)
+    nonce = os.urandom(_NONCE_LEN)
+    key = _derive_backup_key(pwd, salt)
+    ciphertext = AESGCM(key).encrypt(nonce, zip_bytes, ENCRYPTED_BACKUP_MAGIC)
+    return ENCRYPTED_BACKUP_MAGIC + salt + nonce + ciphertext
+
+
+def decrypt_backup_bytes(raw_bytes: bytes, password: Optional[str]) -> bytes:
+    """Decifra um backup envelopado (NFSE_BAK_ENC_V1:) validando integridade AES-256-GCM."""
+    if not is_encrypted_backup_bytes(raw_bytes):
+        return raw_bytes
+    pwd = (password or "").strip()
+    if not pwd:
+        raise HTTPException(
+            status_code=400,
+            detail="Este backup está criptografado. Informe a senha de proteção para restaurar.",
+        )
+    header_len = len(ENCRYPTED_BACKUP_MAGIC) + _SALT_LEN + _NONCE_LEN
+    if len(raw_bytes) <= header_len + 16:
+        raise HTTPException(status_code=400, detail="Arquivo de backup criptografado inválido ou truncado.")
+
+    salt_start = len(ENCRYPTED_BACKUP_MAGIC)
+    nonce_start = salt_start + _SALT_LEN
+    salt = raw_bytes[salt_start:nonce_start]
+    nonce = raw_bytes[nonce_start:header_len]
+    ciphertext = raw_bytes[header_len:]
+    key = _derive_backup_key(pwd, salt)
+    try:
+        return AESGCM(key).decrypt(nonce, ciphertext, ENCRYPTED_BACKUP_MAGIC)
+    except InvalidTag as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="Senha de backup incorreta ou arquivo corrompido.",
+        ) from exc
+
+
 def create_backup_zip(
     db_engine: Engine,
     *,
     include_certs: bool = True,
     prefix: str = "backup_nfse",
     save_local_copy: bool = True,
+    password: Optional[str] = None,
 ) -> tuple[bytes, str, Dict[str, Any]]:
-    """Cria um ZIP portátil contendo manifesto, dump lógico das tabelas e certificados (opcional)."""
+    """Cria um ZIP portátil contendo manifesto, dump lógico das tabelas e certificados (opcional).
+
+    Quando `password` é informado, envelopa o ZIP com AES-256-GCM (`NFSE_BAK_ENC_V1:`) e extensão `.nfsebak`.
+    """
     now = dt.datetime.now(dt.UTC)
     stamp = now.strftime("%Y%m%d_%H%M%S")
-    filename = f"{prefix}_{stamp}.zip"
+    encrypted = bool((password or "").strip())
+    filename = f"{prefix}_{stamp}.nfsebak" if encrypted else f"{prefix}_{stamp}.zip"
 
     dump = _dump_database_logical(db_engine)
     table_counts = {tbl: len(rows) for tbl, rows in dump.items()}
@@ -154,6 +236,11 @@ def create_backup_zip(
             zf.write(fp, arcname=arcname)
 
     zip_bytes = buf.getvalue()
+    if encrypted:
+        zip_bytes = encrypt_backup_bytes(zip_bytes, password or "")
+        manifest["encrypted"] = True
+    else:
+        manifest["encrypted"] = False
 
     if save_local_copy:
         backups_dir = get_backups_dir()
@@ -226,12 +313,20 @@ def _sync_pg_sequences(conn, table_name: str, columns: Dict[str, Any]) -> None:
         logger.warning("Aviso ao sincronizar sequence PG de %s: %s", table_name, exc)
 
 
-def restore_backup_zip(db_engine: Engine, zip_bytes: bytes) -> Dict[str, Any]:
-    """Valida e restaura um backup ZIP transacionalmente após criar snapshot pré-restore."""
+def restore_backup_zip(
+    db_engine: Engine,
+    zip_bytes: bytes,
+    *,
+    password: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Valida e restaura um backup ZIP (ou .nfsebak cifrado) transacionalmente após criar snapshot pré-restore."""
     if not zip_bytes:
         raise HTTPException(status_code=400, detail="Arquivo de backup vazio.")
     if len(zip_bytes) > MAX_RESTORE_ZIP_BYTES:
         raise HTTPException(status_code=413, detail="Arquivo de backup excede o limite de 100 MB.")
+
+    if is_encrypted_backup_bytes(zip_bytes):
+        zip_bytes = decrypt_backup_bytes(zip_bytes, password)
 
     try:
         zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")

@@ -151,9 +151,12 @@
                     <button type="button" class="btn btn-secondary btn-sm" id="btn-system-backup" onclick="App.downloadSystemBackup()">
                         Baixar Backup (.zip)
                     </button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-system-backup-encrypted" onclick="App.downloadSystemBackup(true)" title="Protege o arquivo com senha forte (AES-256-GCM) ideal para salvar na nuvem ou pen-drive">
+                        Backup Cifrado (.nfsebak)
+                    </button>
                     <label class="btn btn-secondary btn-sm" style="cursor:pointer; margin:0;" for="input-restore-backup">
-                        Restaurar Backup (.zip)
-                        <input type="file" id="input-restore-backup" accept=".zip" style="display:none;" onchange="App.uploadRestoreBackup(this)">
+                        Restaurar Backup (.zip / .nfsebak)
+                        <input type="file" id="input-restore-backup" accept=".zip,.nfsebak" style="display:none;" onchange="App.uploadRestoreBackup(this)">
                     </label>
                 </div>
             </div>
