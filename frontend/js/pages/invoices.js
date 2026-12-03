@@ -183,6 +183,7 @@ export async function convertHtmlToXmlAndPdf(invoiceId, htmlPath, status = 'NORM
 
 function syncClearInvoicesVisibility() {
     const btn = document.getElementById('btn-clear-invoices');
+    const divider = document.getElementById('btn-clear-invoices-divider');
     if (!btn) return;
     let isAdmin = false;
     try {
@@ -190,7 +191,8 @@ function syncClearInvoicesVisibility() {
         const user = raw ? JSON.parse(raw) : null;
         isAdmin = user?.role === 'admin';
     } catch (_) {}
-    btn.style.display = isAdmin ? 'inline-flex' : 'none';
+    btn.style.display = isAdmin ? 'flex' : 'none';
+    if (divider) divider.style.display = isAdmin ? 'block' : 'none';
 }
 
 function renderInvoicesPagination() {
@@ -287,6 +289,7 @@ export async function loadInvoices(page = null) {
 
         const chkAll = document.getElementById('check-all');
         if (chkAll) chkAll.checked = false;
+        updateInvoiceSelectionBar();
 
         if (loadedInvoicesCache.length === 0) {
             tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg><div class="empty-state-title">Nenhuma nota encontrada</div></div></td></tr>`;
@@ -294,6 +297,7 @@ export async function loadInvoices(page = null) {
         }
 
         tbody.innerHTML = loadedInvoicesCache.map(i => renderInvoiceRow(i, fmt)).join('');
+        updateInvoiceSelectionBar();
         initDatePickers();
         loadCompetenciaReport();
     } catch (e) {
@@ -338,12 +342,29 @@ function renderInvoiceRow(i, fmt) {
     
     return `
         <tr>
-            <td><input type="checkbox" class="row-check" value="${i.id}" data-xml="${escapeAttr(i.xml_path)}" data-pdf="${escapeAttr(i.pdf_path)}" data-client-id="${i.client_id}"></td>
+            <td><input type="checkbox" class="row-check" value="${i.id}" data-xml="${escapeAttr(i.xml_path)}" data-pdf="${escapeAttr(i.pdf_path)}" data-client-id="${i.client_id}" onchange="App.updateInvoiceSelectionBar()"></td>
             ${renderInvoiceSummaryCells(i, fmt(i.valor))}
             <td>${files}</td>
             <td><div class="table-actions-inline">${actions}</div></td>
         </tr>
     `;
+}
+
+export function updateInvoiceSelectionBar() {
+    const bar = document.getElementById('invoices-bulk-bar');
+    const countEl = document.getElementById('invoices-bulk-count');
+    const labelEl = document.getElementById('invoices-bulk-label');
+    const checked = document.querySelectorAll('.row-check:checked').length;
+    if (countEl) countEl.textContent = String(checked);
+    if (labelEl) labelEl.textContent = checked === 1 ? 'nota selecionada' : 'notas selecionadas';
+    if (bar) bar.classList.toggle('is-visible', checked > 0);
+}
+
+export function clearInvoiceSelection() {
+    const chkAll = document.getElementById('check-all');
+    if (chkAll) chkAll.checked = false;
+    document.querySelectorAll('.row-check:checked').forEach(chk => { chk.checked = false; });
+    updateInvoiceSelectionBar();
 }
 
 export function setFilterType(val, text) {
@@ -358,6 +379,7 @@ export function setFilterType(val, text) {
 
 export function toggleSelectAll(cb) {
     document.querySelectorAll('.row-check').forEach(chk => chk.checked = cb.checked);
+    updateInvoiceSelectionBar();
 }
 
 export async function downloadBatch() {
@@ -714,8 +736,14 @@ export async function loadCompetenciaReport() {
               <div style="color:var(--text3); font-size:11px;">Fila Contingência: ${r.qtd_pendentes_fila || 0}</div>
             </div>
         `;
+        const inlineSummary = document.getElementById('comp-summary-inline');
+        if (inlineSummary) {
+            const ativasCnt = Number(r.qtd_emitidas_ativas || 0);
+            const ativasVal = fmt(r.total_emitidas_bruto || 0);
+            inlineSummary.textContent = `${formatCompetenciaLabel(competencia)} · ${ativasCnt} emitida(s) · ${ativasVal}`;
+        }
     } catch (e) {
-        grid.innerHTML = `<div style="color:var(--red); font-size:12px;">Erro ao carregar competência: ${e.message}</div>`;
+        grid.innerHTML = `<div style="color:var(--red); font-size:12px;">Erro ao carregar competência: ${escapeAttr(e.message)}</div>`;
     }
 }
 
@@ -737,7 +765,7 @@ export async function downloadCompetenciaReport(fmt = 'xlsx') {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
     } catch (e) {
         await uiAlert({ title: 'Erro ao exportar relatório', message: e.message, variant: 'error' });
     }

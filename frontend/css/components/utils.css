@@ -1,4 +1,4 @@
-/* --- UTILITIES --- */
+/* --- UTILITIES & MATERIAL DESIGN 3 SHARED PATTERNS --- */
 .task-toast {
   position: fixed; bottom: 28px; right: 28px; width: 356px; max-width: calc(100vw - 32px);
   background: var(--bg2); border: 1px solid var(--accent);
@@ -78,7 +78,7 @@
   100% { background-position: -200% 0; }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 599px) {
   .task-toast {
     left: 12px;
     right: 12px;
@@ -103,3 +103,262 @@ body.theme-light .skeleton { background: linear-gradient(90deg, var(--bg4) 25%, 
 .empty-state svg { width: 48px; height: 48px; stroke: var(--text3); stroke-width: 1.5; fill: none; margin-bottom: 16px; }
 .empty-state-title { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 8px; }
 .empty-state-desc { font-size: 13px; color: var(--text2); margin-bottom: 24px; max-width: 300px; }
+
+/* --- MATERIAL DESIGN 3 TABS (Abas limpas que não competem com CTA primário) --- */
+.m3-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1px solid var(--border2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+.m3-tabs::-webkit-scrollbar { display: none; }
+.m3-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--text3);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: color 0.16s, background 0.16s;
+}
+.m3-tab:hover {
+  color: var(--text);
+  background: rgba(59,130,246,0.06);
+}
+.m3-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.m3-tab.active {
+  color: var(--accent-text);
+  background: rgba(59,130,246,0.08);
+}
+.m3-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2.5px;
+  border-radius: 3px 3px 0 0;
+  background: var(--accent);
+}
+.m3-tab svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  flex-shrink: 0;
+}
+
+/* Abas compactas dentro de modais ou sub-seções */
+.m3-tabs--compact .m3-tab {
+  height: 38px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+/* --- BARRA CONTEXTUAL DE SELEÇÃO EM LOTE (exibida apenas quando checked > 0) --- */
+.contextual-bulk-bar {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  background: var(--accent-bg);
+  border: 1px solid rgba(59, 130, 246, 0.32);
+  animation: fadeSlideIn 0.16s ease;
+}
+.contextual-bulk-bar.is-visible {
+  display: flex;
+}
+.contextual-bulk-bar__info {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.contextual-bulk-bar__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: var(--mono);
+}
+.contextual-bulk-bar__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* --- PROGRESSIVE DISCLOSURE (<details class="collapsible-section">) --- */
+.collapsible-section {
+  border: 1px solid var(--border2);
+  border-radius: 12px;
+  background: var(--bg2);
+  margin-bottom: 14px;
+}
+.collapsible-section--soft {
+  background: var(--bg3);
+}
+.collapsible-section__summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  border-radius: 12px;
+  transition: background 0.15s;
+}
+.collapsible-section__summary::-webkit-details-marker {
+  display: none;
+}
+.collapsible-section__summary:hover {
+  background: rgba(59,130,246,0.05);
+}
+.collapsible-section__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.collapsible-section__meta {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text3);
+}
+.collapsible-section__chevron {
+  width: 16px;
+  height: 16px;
+  stroke: var(--text3);
+  fill: none;
+  stroke-width: 2.2;
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+.collapsible-section[open] > .collapsible-section__summary .collapsible-section__chevron {
+  transform: rotate(180deg);
+}
+.collapsible-section__body {
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+
+/* --- CABEÇALHOS E CAMPOS RESPONSIVOS SEM INLINE STYLES RÍGIDOS --- */
+.page-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.page-header-row__title {
+  margin: 0;
+  font-size: var(--fs-page-title);
+  font-weight: 600;
+  color: var(--text);
+}
+.page-header-row__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.clients-header-actions {
+  flex: 1 1 320px;
+  justify-content: flex-end;
+}
+.clients-search-input {
+  max-width: 300px;
+}
+.filter-field {
+  flex: 0 1 165px;
+  min-width: 130px;
+  max-width: 100%;
+}
+.filter-field--search {
+  flex: 1 1 220px;
+  min-width: 160px;
+  max-width: 100%;
+}
+.filter-field--compact {
+  flex: 0 1 145px;
+  min-width: 120px;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .clients-header-actions {
+    flex: 1 1 100%;
+    width: 100%;
+    justify-content: stretch;
+  }
+  .clients-search-input {
+    max-width: none;
+    width: 100%;
+  }
+  .clients-header-actions .btn {
+    width: 100%;
+  }
+  .filter-field,
+  .filter-field--search,
+  .filter-field--compact {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+  .contextual-bulk-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .contextual-bulk-bar__actions {
+    width: 100%;
+  }
+  .contextual-bulk-bar__actions .btn {
+    flex: 1 1 130px;
+  }
+  .collapsible-section__summary {
+    padding: 12px 14px;
+  }
+  .collapsible-section__body {
+    padding: 12px 14px 14px;
+  }
+}

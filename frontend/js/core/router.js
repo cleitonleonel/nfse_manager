@@ -1,9 +1,11 @@
 import { closeCustomSelects, enhanceSelects } from './custom-select.js';
+import { closeAllDropdowns, decorateAllResponsiveTables } from './ui.js';
 
 export async function loadView(pageId) {
     const contentDiv = document.getElementById('app-content');
     if (!contentDiv) return false;
     closeCustomSelects();
+    closeAllDropdowns();
     
     // Simple caching mechanism
     if (!window.viewCache) window.viewCache = {};
@@ -40,6 +42,7 @@ export async function loadView(pageId) {
     
     contentDiv.insertBefore(newPage, footer || null);
     enhanceSelects(newPage);
+    decorateAllResponsiveTables(newPage);
     
     // Trigger animation
     setTimeout(() => {

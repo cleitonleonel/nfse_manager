@@ -1,8 +1,18 @@
 <div class="page-content" id="page-users">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; flex-shrink:0;">
-        <h2 style="font-size:var(--fs-page-title); font-weight:700;">Gestão de Equipe &amp; Permissões</h2>
+    <div class="card glass emission-header-bar" style="margin-bottom:18px;">
+        <div class="emission-header-top">
+            <div>
+                <h2 style="font-size:var(--fs-page-title); font-weight:700; margin:0;">Gestão de Equipe &amp; Auditoria</h2>
+                <div style="font-size:12px; color:var(--text3); margin-top:3px;">Controle de operadores, vínculos por empresa e trilha de auditoria LGPD</div>
+            </div>
+        </div>
+        <div class="m3-tabs emission-m3-tabs" role="tablist" aria-label="Seções de Equipe">
+            <button type="button" class="m3-tab active" role="tab" aria-selected="true" id="users-tab-btn-operadores" onclick="App.switchUsersTab('operadores')">Operadores</button>
+            <button type="button" class="m3-tab" role="tab" aria-selected="false" id="users-tab-btn-auditoria" onclick="App.switchUsersTab('auditoria')">Trilha de Auditoria</button>
+        </div>
     </div>
 
+    <!-- ABA 1: OPERADORES -->
     <div class="card glass users-section" id="admin-users-section">
         <div class="users-header">
             <div>
@@ -10,7 +20,7 @@
                     <svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                     <span>Operadores &amp; Empresas Vinculadas</span>
                 </div>
-                <div class="env-header-sub">Cadastre colaboradores, defina o perfil (Admin/Operador) e restrinja quais empresas cada operador pode visualizar e emitir.</div>
+                <div class="env-header-sub">Defina o perfil (Admin/Operador) e restrinja quais empresas cada operador pode visualizar e emitir.</div>
             </div>
             <div class="users-toolbar">
                 <div class="users-search-wrap">
@@ -49,14 +59,15 @@
         </div>
     </div>
 
-    <div class="card glass users-section" id="admin-audit-section" style="margin-top:20px;">
+    <!-- ABA 2: TRILHA DE AUDITORIA -->
+    <div class="card glass users-section" id="admin-audit-section" style="display:none;">
         <div class="users-header">
             <div>
                 <div class="env-header-title">
                     <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     <span>Trilha de Auditoria</span>
                 </div>
-                <div class="env-header-sub">Histórico consultável de ações críticas (usuários, empresas, emissões, cancelamentos, exclusões e configurações).</div>
+                <div class="env-header-sub">Histórico consultável de ações críticas com exportação anonimizada (LGPD).</div>
             </div>
             <div class="users-toolbar">
                 <div class="users-search-wrap">
@@ -77,12 +88,16 @@
                     <option value="error">Erro</option>
                     <option value="denied">Negado</option>
                 </select>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="App.exportAuditLogs('csv', true)" title="Exportar trilha filtrada em CSV anonimizado (LGPD)">
-                    Exportar CSV (LGPD)
-                </button>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="App.exportAuditLogs('json', true)" title="Exportar trilha filtrada em JSON anonimizado (LGPD)">
-                    Exportar JSON (LGPD)
-                </button>
+                <div class="dropdown">
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleDropdownMenu('audit-export-menu', event)" aria-haspopup="menu">
+                        Exportar (LGPD)
+                        <svg viewBox="0 0 24 24" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                    <div class="dropdown-menu" id="audit-export-menu" role="menu">
+                        <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.exportAuditLogs('csv', true)">Exportar CSV (Anonimizado)</button>
+                        <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.exportAuditLogs('json', true)">Exportar JSON (Anonimizado)</button>
+                    </div>
+                </div>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="App.loadAuditLogs(1)" title="Atualizar trilha de auditoria">
                     <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                     Atualizar

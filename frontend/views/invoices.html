@@ -1,140 +1,187 @@
 <div class="page-content" id="page-invoices">
-<div class="card glass sticky-filter" style="margin-bottom:24px; padding:16px; flex-shrink: 0;">
-        <div class="invoices-filter-bar">
-
-          <div class="dropdown" id="filter-type-dropdown">
-            <button type="button" class="btn form-input" onclick="this.nextElementSibling.classList.toggle('show')" id="filter-type-btn" style="width:148px; justify-content: space-between; font-weight: 500; background: var(--bg3);">
-              <span>Emitidas</span>
-              <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none"><polyline points="6 9 12 15 18 9"></polyline></svg>
-            </button>
-            <div class="dropdown-menu" style="min-width: 148px;">
-              <a href="#" class="dropdown-item" onclick="App.setFilterType('emitidas', 'Emitidas'); return false;">Emitidas</a>
-              <a href="#" class="dropdown-item" onclick="App.setFilterType('recebidas', 'Recebidas'); return false;">Recebidas</a>
-            </div>
-          </div>
-          <input type="hidden" id="filter-type" value="emitidas">
-          <input type="text" class="form-input datepicker" placeholder="Início" id="filter-start" value="01/01/2026">
-          <input type="text" class="form-input datepicker" placeholder="Fim" id="filter-end" value="31/01/2026">
-          <input type="search" class="form-input" id="filter-search" aria-label="Buscar notas por número, chave ou tomador" placeholder="Buscar nº, chave ou tomador..." style="min-width:190px; max-width:250px;" oninput="App.debouncedInvoiceSearch()">
-          <select class="form-input" id="filter-status" aria-label="Filtrar notas por status" style="width:140px;" onchange="App.loadInvoices(1)" title="Filtrar por status da nota">
-            <option value="">Todos status</option>
-            <option value="autorizada">Autorizada</option>
-            <option value="gerada">Gerada</option>
-            <option value="cancelada">Cancelada</option>
-            <option value="substituida">Substituída</option>
-            <option value="fila_contingencia">Contingência</option>
-          </select>
-          <button class="btn btn-primary" onclick="App.startSync()">
-            <svg viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
-            Sincronizar Portal
-          </button>
-          <button class="btn btn-secondary" onclick="App.syncCofreAdn()" title="Sincronizar Emitidas e Recebidas direto do Ambiente Nacional via Certificado A1 (NSU)">
-            Cofre ADN (NSU)
-          </button>
-          <div style="flex:1"></div>
-          <button class="btn btn-secondary" onclick="App.downloadBatch()">
-            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            Download Lote
-          </button>
-          <button type="button" class="btn btn-secondary btn-action-danger" onclick="App.cancelSelectedInvoicesBatch()" title="Estorna (cancela via e101101 no ADN) as notas marcadas">
-            Cancelar Selecionadas
-          </button>
-          <button type="button" class="btn btn-secondary btn-action-danger" id="btn-clear-invoices" style="display:none;" onclick="App.clearLocalInvoices()" title="Remove apenas da base local (sem cancelar na Sefin/ADN) para permitir resincronização">
-            <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-            Limpar Lista
-          </button>
+  <!-- FILTROS E AÇÕES PRINCIPAIS (1 único CTA primário + menu consolidado) -->
+  <div class="card glass sticky-filter invoices-toolbar-card">
+    <div class="invoices-filter-bar">
+      <div class="dropdown filter-field--compact" id="filter-type-dropdown">
+        <button type="button" class="btn form-input" onclick="App.toggleDropdownMenu(this, event)" id="filter-type-btn" style="width:100%; justify-content: space-between; font-weight: 500; background: var(--bg3);">
+          <span>Emitidas</span>
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" fill="none"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </button>
+        <div class="dropdown-menu dropdown-menu--left" style="min-width: 160px;">
+          <a href="#" class="dropdown-item" onclick="App.setFilterType('emitidas', 'Emitidas'); return false;">Emitidas</a>
+          <a href="#" class="dropdown-item" onclick="App.setFilterType('recebidas', 'Recebidas'); return false;">Recebidas</a>
         </div>
       </div>
+      <input type="hidden" id="filter-type" value="emitidas">
+      <input type="text" class="form-input datepicker" placeholder="Início" id="filter-start" value="01/01/2026" aria-label="Data inicial">
+      <input type="text" class="form-input datepicker" placeholder="Fim" id="filter-end" value="31/01/2026" aria-label="Data final">
+      <input type="search" class="form-input filter-field--search" id="filter-search" aria-label="Buscar notas por número, chave ou tomador" placeholder="Buscar nº, chave ou tomador..." oninput="App.debouncedInvoiceSearch()">
+      <select class="form-input filter-field--compact" id="filter-status" aria-label="Filtrar notas por status" onchange="App.loadInvoices(1)" title="Filtrar por status da nota">
+        <option value="">Todos status</option>
+        <option value="autorizada">Autorizada</option>
+        <option value="gerada">Gerada</option>
+        <option value="cancelada">Cancelada</option>
+        <option value="substituida">Substituída</option>
+        <option value="fila_contingencia">Contingência</option>
+      </select>
 
-      <div class="card" id="competencia-card" style="margin-bottom:20px; padding:16px 20px;">
-        <div class="comp-header-row">
-          <div class="comp-header-info">
-            <h3 style="font-size:14.5px; font-weight:700; margin:0;">Conferência Mensal por Competência</h3>
-            <div style="font-size:12px; color:var(--text3); margin-top:2px;">Separa notas ativas, canceladas/substituídas e pendentes na fila sem somar valores cancelados na receita.</div>
+      <div class="invoices-primary-actions">
+        <button type="button" class="btn btn-primary" onclick="App.startSync()">
+          <svg viewBox="0 0 24 24"><path d="M21 2v6h-6"/><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M3 22v-6h6"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+          Sincronizar Portal
+        </button>
+        <div class="dropdown">
+          <button type="button" class="btn btn-secondary" onclick="App.toggleDropdownMenu('invoices-more-menu', event)" aria-haspopup="menu">
+            Mais ações
+            <svg viewBox="0 0 24 24" width="15" height="15"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div class="dropdown-menu" id="invoices-more-menu" role="menu">
+            <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.syncCofreAdn()">
+              <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              Cofre ADN (NSU)
+            </button>
+            <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.downloadBatch()">
+              <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              Baixar Arquivos em Lote
+            </button>
+            <div class="dropdown-divider" id="btn-clear-invoices-divider" style="display:none;"></div>
+            <button type="button" class="dropdown-item is-danger" id="btn-clear-invoices" role="menuitem" style="display:none;" onclick="App.closeAllDropdowns(); App.clearLocalInvoices()" title="Remove apenas da base local (sem cancelar na Sefin/ADN) para permitir resincronização">
+              <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+              Limpar Lista Local
+            </button>
           </div>
-          <div class="comp-toolbar">
-            <div class="month-picker-wrap" id="comp-month-wrap">
-              <input type="hidden" id="comp-month" value="">
-              <button type="button" class="form-input form-input-sm month-picker-trigger" id="comp-month-btn" onclick="App.toggleCompMonthPicker(event)" title="Selecionar mês e ano da competência">
-                <span id="comp-month-label">Selecionar mês</span>
-                <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-              </button>
-              <div class="month-picker-popover" id="comp-month-popover" style="display:none;" onclick="event.stopPropagation()">
-                <div class="month-picker-header">
-                  <button type="button" class="btn btn-ghost btn-sm" onclick="App.shiftCompPickerYear(-1)" title="Ano anterior">‹</button>
-                  <span id="comp-picker-year">2026</span>
-                  <button type="button" class="btn btn-ghost btn-sm" onclick="App.shiftCompPickerYear(1)" title="Próximo ano">›</button>
-                </div>
-                <div class="month-picker-grid" id="comp-picker-grid"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFERÊNCIA MENSAL RECOLHÍVEL (Progressive Disclosure) -->
+  <details class="collapsible-section" id="competencia-card">
+    <summary class="collapsible-section__summary">
+      <span class="collapsible-section__title-wrap">
+        <span>Conferência Mensal por Competência</span>
+        <span class="collapsible-section__meta" id="comp-summary-inline">Separa ativas, canceladas e fila</span>
+      </span>
+      <svg class="collapsible-section__chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+    </summary>
+    <div class="collapsible-section__body">
+      <div class="comp-header-row">
+        <div class="comp-header-info">
+          <div style="font-size:12px; color:var(--text3);">Separa notas ativas, canceladas/substituídas e pendentes na fila sem somar valores cancelados na receita.</div>
+        </div>
+        <div class="comp-toolbar">
+          <div class="month-picker-wrap" id="comp-month-wrap">
+            <input type="hidden" id="comp-month" value="">
+            <button type="button" class="form-input form-input-sm month-picker-trigger" id="comp-month-btn" onclick="App.toggleCompMonthPicker(event)" title="Selecionar mês e ano da competência">
+              <span id="comp-month-label">Selecionar mês</span>
+              <svg viewBox="0 0 24 24" width="15" height="15" stroke="currentColor" fill="none" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+            </button>
+            <div class="month-picker-popover" id="comp-month-popover" style="display:none;" onclick="event.stopPropagation()">
+              <div class="month-picker-header">
+                <button type="button" class="btn btn-ghost btn-sm" onclick="App.shiftCompPickerYear(-1)" title="Ano anterior">‹</button>
+                <span id="comp-picker-year">2026</span>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="App.shiftCompPickerYear(1)" title="Próximo ano">›</button>
               </div>
+              <div class="month-picker-grid" id="comp-picker-grid"></div>
             </div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="App.loadCompetenciaReport()">Atualizar</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadCompetenciaReport('csv')">Exportar CSV</button>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadCompetenciaReport('pdf')">Exportar PDF</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="App.downloadCompetenciaReport('xlsx')">Exportar XLSX</button>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.loadCompetenciaReport()">Atualizar</button>
+          <div class="dropdown">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleDropdownMenu('comp-export-menu', event)" aria-haspopup="menu">
+              Exportar
+              <svg viewBox="0 0 24 24" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="dropdown-menu" id="comp-export-menu" role="menu">
+              <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.downloadCompetenciaReport('xlsx')">Planilha Excel (XLSX)</button>
+              <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.downloadCompetenciaReport('pdf')">Relatório PDF</button>
+              <button type="button" class="dropdown-item" role="menuitem" onclick="App.closeAllDropdowns(); App.downloadCompetenciaReport('csv')">Planilha CSV</button>
+            </div>
           </div>
         </div>
-        <div id="comp-summary-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; font-size:12.5px;">
-          <div style="color:var(--text3);">Carregando resumo da competência...</div>
-        </div>
       </div>
+      <div id="comp-summary-grid" class="comp-summary-grid">
+        <div style="color:var(--text3);">Carregando resumo da competência...</div>
+      </div>
+    </div>
+  </details>
 
-      <div class="card flex-card">
-        <div class="local-mirror-bar" id="local-mirror-bar">
-          <div class="local-mirror-info">
-            <span class="local-mirror-title">Espelhamento Local (Máquina do Operador)</span>
-            <span class="local-mirror-status" id="local-mirror-status">Nenhuma pasta local selecionada</span>
-          </div>
-          <div class="local-mirror-actions">
-            <label class="form-check-inline local-mirror-toggle" id="local-mirror-auto-wrap" style="display:none;">
-              <input type="checkbox" id="chk-auto-mirror" onchange="App.toggleAutoMirror(this.checked)">
-              <span>Espelhar após sincronizar</span>
-            </label>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-choose-local-mirror" onclick="App.chooseLocalMirror()" title="Escolher pasta local na sua máquina para salvar cópia dos XMLs e PDFs">
-              <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-              Pasta Local
-            </button>
-            <button type="button" class="btn btn-primary btn-sm" id="btn-mirror-now" style="display:none;" onclick="App.mirrorInvoicesNow()" title="Copiar notas selecionadas (ou todas listadas) para a pasta local">
-              Espelhar Agora
-            </button>
-            <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-local-mirror" style="display:none;" onclick="App.clearLocalMirror()" title="Remover pasta local configurada">
-              Limpar
-            </button>
-          </div>
-        </div>
-        <div class="tbl-container scroll-area">
-          <table class="tbl">
-            <thead>
-              <tr>
-                <th style="width:40px;"><input type="checkbox" id="check-all" title="Marcar todos" onchange="App.toggleSelectAll(this)"></th>
-                <th>Data</th>
-                <th>Número / Chave</th>
-                <th>Valor</th>
-                <th>Status</th>
-                <th>Arquivos</th>
-                <th>Ações</th>
-              </tr>
-            </thead>
-            <tbody id="invoices-table-body">
-              <!-- JS rendered -->
-            </tbody>
-          </table>
-        </div>
-        <div class="pagination-bar" id="invoices-pagination" style="display:none;">
-          <div class="pagination-info" id="invoices-pagination-info">Mostrando 0 notas</div>
-          <div class="pagination-controls">
-            <label class="pagination-size-label">
-              <span>Por página</span>
-              <select class="form-input form-input-sm" id="invoices-page-size" onchange="App.changeInvoicePageSize(this.value)">
-                <option value="25">25</option>
-                <option value="50" selected>50</option>
-                <option value="100">100</option>
-              </select>
-            </label>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-inv-prev" onclick="App.changeInvoicePage(-1)">Anterior</button>
-            <span class="pagination-page-pill" id="invoices-page-label">1 / 1</span>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-inv-next" onclick="App.changeInvoicePage(1)">Próxima</button>
-          </div>
-        </div>
+  <!-- LISTA DE NOTAS -->
+  <div class="card flex-card">
+    <!-- BARRA CONTEXTUAL DE SELEÇÃO EM LOTE (exibida apenas quando >= 1 nota marcada) -->
+    <div class="contextual-bulk-bar" id="invoices-bulk-bar" role="region" aria-label="Ações para notas selecionadas">
+      <div class="contextual-bulk-bar__info">
+        <span class="contextual-bulk-bar__count" id="invoices-bulk-count">0</span>
+        <span id="invoices-bulk-label">nota(s) selecionada(s)</span>
       </div>
+      <div class="contextual-bulk-bar__actions">
+        <button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadBatch()">
+          <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Baixar Selecionadas
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm btn-action-danger" onclick="App.cancelSelectedInvoicesBatch()" title="Estorna (cancela via e101101 no ADN) as notas marcadas">
+          Cancelar Selecionadas
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" onclick="App.clearInvoiceSelection()">Desmarcar</button>
+      </div>
+    </div>
+
+    <!-- ESPELHAMENTO LOCAL COMPACTO -->
+    <div class="local-mirror-bar" id="local-mirror-bar">
+      <div class="local-mirror-info">
+        <span class="local-mirror-title">Espelhamento Local</span>
+        <span class="local-mirror-status" id="local-mirror-status">Nenhuma pasta local selecionada</span>
+      </div>
+      <div class="local-mirror-actions">
+        <label class="form-check-inline local-mirror-toggle" id="local-mirror-auto-wrap" style="display:none;">
+          <input type="checkbox" id="chk-auto-mirror" onchange="App.toggleAutoMirror(this.checked)">
+          <span>Espelhar após sincronizar</span>
+        </label>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-choose-local-mirror" onclick="App.chooseLocalMirror()" title="Escolher pasta local na sua máquina para salvar cópia dos XMLs e PDFs">
+          <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Pasta Local
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-mirror-now" style="display:none;" onclick="App.mirrorInvoicesNow()" title="Copiar notas selecionadas (ou todas listadas) para a pasta local">
+          Espelhar Agora
+        </button>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-clear-local-mirror" style="display:none;" onclick="App.clearLocalMirror()" title="Remover pasta local configurada">
+          Limpar
+        </button>
+      </div>
+    </div>
+
+    <div class="tbl-container scroll-area">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th style="width:40px;"><input type="checkbox" id="check-all" title="Marcar todos" onchange="App.toggleSelectAll(this)"></th>
+            <th>Data</th>
+            <th>Número / Chave</th>
+            <th>Valor</th>
+            <th>Status</th>
+            <th>Arquivos</th>
+            <th>Ações</th>
+          </tr>
+        </thead>
+        <tbody id="invoices-table-body">
+          <!-- JS rendered -->
+        </tbody>
+      </table>
+    </div>
+    <div class="pagination-bar" id="invoices-pagination" style="display:none;">
+      <div class="pagination-info" id="invoices-pagination-info">Mostrando 0 notas</div>
+      <div class="pagination-controls">
+        <label class="pagination-size-label">
+          <span>Por página</span>
+          <select class="form-input form-input-sm" id="invoices-page-size" onchange="App.changeInvoicePageSize(this.value)">
+            <option value="25">25</option>
+            <option value="50" selected>50</option>
+            <option value="100">100</option>
+          </select>
+        </label>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-inv-prev" onclick="App.changeInvoicePage(-1)">Anterior</button>
+        <span class="pagination-page-pill" id="invoices-page-label">1 / 1</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-inv-next" onclick="App.changeInvoicePage(1)">Próxima</button>
+      </div>
+    </div>
+  </div>
 </div>

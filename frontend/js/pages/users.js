@@ -28,6 +28,27 @@ function getInitials(user) {
     return label.slice(0, 2).toUpperCase();
 }
 
+export function switchUsersTab(tab = 'operadores') {
+    const isAuditoria = tab === 'auditoria';
+    const secUsers = document.getElementById('admin-users-section');
+    const secAudit = document.getElementById('admin-audit-section');
+    const btnUsers = document.getElementById('users-tab-btn-operadores');
+    const btnAudit = document.getElementById('users-tab-btn-auditoria');
+    if (secUsers) secUsers.style.display = isAuditoria ? 'none' : 'block';
+    if (secAudit) secAudit.style.display = isAuditoria ? 'block' : 'none';
+    if (btnUsers) {
+        btnUsers.classList.toggle('active', !isAuditoria);
+        btnUsers.setAttribute('aria-selected', !isAuditoria ? 'true' : 'false');
+    }
+    if (btnAudit) {
+        btnAudit.classList.toggle('active', isAuditoria);
+        btnAudit.setAttribute('aria-selected', isAuditoria ? 'true' : 'false');
+    }
+    if (isAuditoria) {
+        loadAuditLogs(1);
+    }
+}
+
 export async function loadUsers() {
     const tbody = document.getElementById('users-table-body');
     const me = getStoredUser();

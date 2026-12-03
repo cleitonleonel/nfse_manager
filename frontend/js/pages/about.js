@@ -779,16 +779,33 @@ export function applyDesktopSmtpPreset(provider) {
     document.getElementById('dsmtp-user')?.focus();
 }
 
+export function switchAboutTab(tab = 'env') {
+    const tabs = ['env', 'catalogs', 'smtp', 'sobre'];
+    tabs.forEach((t) => {
+        const panel = document.getElementById(`about-panel-${t}`);
+        const btn = document.getElementById(`about-tab-btn-${t}`);
+        const isActive = t === tab;
+        if (panel) panel.style.display = isActive ? 'block' : 'none';
+        if (btn) {
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        }
+    });
+}
+
 export async function loadDesktopSmtpConfig() {
     const card = document.getElementById('about-desktop-smtp-card');
+    const smtpTabBtn = document.getElementById('about-tab-btn-smtp');
     if (!card) return;
     try {
         const res = await api('/system/smtp-default');
         if (!res?.enabled) {
             card.style.display = 'none';
+            if (smtpTabBtn) smtpTabBtn.style.display = 'none';
             return;
         }
         card.style.display = 'block';
+        if (smtpTabBtn) smtpTabBtn.style.display = 'inline-flex';
         const hostEl = document.getElementById('dsmtp-host');
         const portEl = document.getElementById('dsmtp-port');
         const userEl = document.getElementById('dsmtp-user');

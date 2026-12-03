@@ -30,11 +30,11 @@ export async function loadClients() {
             </a>
         `;
         const clientItems = state.clients.map(c => {
-            const safeName = c.razao_social.replace(/'/g, "\\'");
+            const safeAttrName = escapeAttr(c.razao_social || '');
             return `
-                <a href="#" class="dropdown-item" onclick="App.setGlobalClient('${c.id}', '${safeName}'); return false;">
+                <a href="#" class="dropdown-item" data-client-id="${Number(c.id)}" data-client-name="${safeAttrName}" onclick="App.setGlobalClient(this.dataset.clientId, this.dataset.clientName); return false;">
                     <svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                    ${c.razao_social}
+                    ${safeAttrName}
                 </a>
             `;
         }).join('');
@@ -55,6 +55,47 @@ function isCurrentUserAdmin() {
     }
 }
 
+export function switchClientModalTab(tab = 'dados') {
+    const modal = document.getElementById('modal-client');
+    if (!modal) return;
+    modal.querySelectorAll('[data-client-tab-btn]').forEach((btn) => {
+        const isActive = btn.dataset.clientTabBtn === tab;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    modal.querySelectorAll('[data-client-tab-panel]').forEach((panel) => {
+        panel.classList.toggle('active', panel.dataset.clientTabPanel === tab);
+    });
+}
+
+export function openNewClientModal() {
+    syncClientSavePathVisibility();
+    const modal = document.getElementById('modal-client');
+    if (modal) {
+        delete modal.dataset.editId;
+        const title = modal.querySelector('.modal-header h3');
+        if (title) title.innerText = 'Adicionar Novo Cliente';
+    }
+    ['c-cnpj', 'c-razao', 'c-desc', 'c-user', 'c-pass', 'c-cert-pass', 'c-save-path', 'c-path-structure', 'c-email', 'c-smtp-host', 'c-smtp-user', 'c-smtp-pass', 'c-smtp-from', 'c-email-assunto-tpl', 'c-email-corpo-tpl'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+    const certName = document.getElementById('c-cert-name');
+    if (certName) certName.textContent = 'Nenhum arquivo...';
+    const smtpPort = document.getElementById('c-smtp-port');
+    if (smtpPort) smtpPort.value = '587';
+    const serieDps = document.getElementById('c-serie-dps');
+    if (serieDps) serieDps.value = '900';
+    const ultimoDps = document.getElementById('c-ultimo-dps');
+    if (ultimoDps) ultimoDps.value = '0';
+    const dpsAuditBox = document.getElementById('c-dps-audit-result');
+    if (dpsAuditBox) { dpsAuditBox.style.display = 'none'; dpsAuditBox.textContent = ''; }
+    const smtpBadge = document.getElementById('c-smtp-status-badge');
+    if (smtpBadge) smtpBadge.style.display = 'none';
+    switchClientModalTab('dados');
+    openModal('modal-client');
+}
+
 export function syncClientSavePathVisibility() {
     const group = document.getElementById('c-save-path-group');
     if (group) {
@@ -62,11 +103,23 @@ export function syncClientSavePathVisibility() {
     }
 }
 
+export function filterClientsTable() {
+    renderClients();
+}
+
 export function renderClients() {
     syncClientSavePathVisibility();
     const tbody = document.getElementById('clients-table-body');
     if (!tbody) return;
-    
+
+    const searchQ = (document.getElementById('clients-search-input')?.value || '').trim().toLowerCase();
+    const filteredClients = searchQ
+        ? state.clients.filter((c) => {
+            const hay = `${c.cnpj || ''} ${c.razao_social || ''} ${c.description || ''}`.toLowerCase();
+            return hay.includes(searchQ);
+        })
+        : state.clients;
+
     if (state.clients.length === 0) {
         const isAdmin = isCurrentUserAdmin();
         const emptyTitle = isAdmin ? 'Nenhum cliente cadastrado' : 'Nenhuma empresa vinculada';
@@ -80,15 +133,29 @@ export function renderClients() {
                         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
                         <div class="empty-state-title">${emptyTitle}</div>
                         <div class="empty-state-desc">${emptyDesc}</div>
-                        <button type="button" class="btn btn-primary" onclick="App.openModal('modal-client')">Novo Cliente</button>
+                        <button type="button" class="btn btn-primary" onclick="App.openNewClientModal()">Novo Cliente</button>
                     </div>
                 </td>
             </tr>
         `;
         return;
     }
-    
-    tbody.innerHTML = state.clients.map(c => {
+
+    if (filteredClients.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="4">
+                    <div class="empty-state">
+                        <div class="empty-state-title">Nenhuma empresa encontrada para "${escapeAttr(searchQ)}"</div>
+                        <div class="empty-state-desc">Limpe o filtro de busca para ver todas as empresas cadastradas.</div>
+                    </div>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+
+    tbody.innerHTML = filteredClients.map(c => {
         let certBadge = '';
         if (c.status_certificado === 'vencido') {
             certBadge = `<span class="badge" style="background:var(--red-bg); color:var(--red-text);">A1 Vencido</span>`;
@@ -179,7 +246,8 @@ export function editClient(id) {
     // Update modal title
     const title = modal.querySelector('.modal-header h3');
     if (title) title.innerText = 'Editar Cliente';
-    
+
+    switchClientModalTab('dados');
     openModal('modal-client');
 }
 

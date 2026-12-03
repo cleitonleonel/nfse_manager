@@ -275,7 +275,7 @@ body.theme-light .danfse-page-canvas {
   margin-bottom: 12px;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 768px) {
   .modal {
     width: calc(100vw - 20px);
     max-width: none;
@@ -303,6 +303,33 @@ body.theme-light .danfse-page-canvas {
   .modal-grid-2-1 {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.modal--wide {
+  width: 620px;
+  max-width: 94vw;
+}
+.modal-tabs-bar {
+  padding: 0 24px;
+  background: var(--bg2);
+  flex-shrink: 0;
+}
+@media (max-width: 768px) {
+  .modal-tabs-bar {
+    padding: 0 12px;
+  }
+}
+.client-modal-panel {
+  display: none;
+}
+.client-modal-panel.active {
+  display: block;
+}
+.inline-flex-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 /* --- PROFILE, OPERATOR & SERVER MODALS --- */

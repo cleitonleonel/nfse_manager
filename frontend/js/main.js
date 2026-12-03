@@ -1,15 +1,15 @@
 import { api, getApiBaseUrl, setApiBaseUrl, hasStoredSession, saveAuthSession, updateAuthTokenIfApplicable, clearAuthSession } from './core/api.js';
 import { state } from './core/state.js';
-import { maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, initSidebarState, toggleSidebar, hideTaskToast, uiConfirm, uiAlert, completeTaskToast, viewDanfseModal, closeDanfseModal, danfseZoom } from './core/ui.js';
+import { maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, syncThemeMenuLabel, toggleDropdownMenu, closeAllDropdowns, initResponsiveTablesObserver, initSidebarState, toggleSidebar, hideTaskToast, uiConfirm, uiAlert, completeTaskToast, viewDanfseModal, closeDanfseModal, danfseZoom } from './core/ui.js';
 import { initCommandPalette, openCommandPalette, closeCommandPalette, onCommandPaletteInput } from './core/command-palette.js';
 import { showPage } from './core/router.js';
 import { loadDashboardStats, loadDashboardChart, changeChartPeriod, loadRanking, exportReport, setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues } from './pages/dashboard.js';
-import { loadClients, renderClients, editClient, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey, toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar, conferirDpsClient } from './pages/clients.js';
-import { loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, cancelSelectedInvoicesBatch, loadCompetenciaReport, downloadCompetenciaReport, refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices, toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth } from './pages/invoices.js';
-import { sendSupportMessage, checkUpdates, initAbout, initHelpPage, startUpdateDownload, applyDownloadedUpdate, downloadOfficialInstaller, installTauriSignedUpdate, openReleaseUrl, openDownloadedFolder, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs, downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, downloadDiagnosticsZip, loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig } from './pages/about.js';
-import { loadUsers, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator, toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser, filterOperatorClientsList, toggleAllOperatorClients, loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage, exportAuditLogs } from './pages/users.js';
+import { loadClients, renderClients, filterClientsTable, editClient, openNewClientModal, switchClientModalTab, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey, toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar, conferirDpsClient } from './pages/clients.js';
+import { loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, updateInvoiceSelectionBar, clearInvoiceSelection, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, cancelSelectedInvoicesBatch, loadCompetenciaReport, downloadCompetenciaReport, refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices, toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth } from './pages/invoices.js';
+import { sendSupportMessage, checkUpdates, initAbout, initHelpPage, switchAboutTab, startUpdateDownload, applyDownloadedUpdate, downloadOfficialInstaller, installTauriSignedUpdate, openReleaseUrl, openDownloadedFolder, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs, downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, downloadDiagnosticsZip, loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig } from './pages/about.js';
+import { loadUsers, switchUsersTab, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator, toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser, filterOperatorClientsList, toggleAllOperatorClients, loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage, exportAuditLogs } from './pages/users.js';
 import {
-    initEmissionPage, switchEmissionTab, loadSavedCustomersAndServices,
+    initEmissionPage, switchEmissionTab, switchCadastrosSubTab, loadSavedCustomersAndServices,
     onSelectSavedCustomer, onSelectSavedService, onChangeCTribNac,
     onSelectNbsOption, loadAllNbsOptions,
     toggleAllClassTribOptions, toggleAllIndOpOptions,
@@ -55,7 +55,7 @@ window.App = {
     showPage,
     
     // UI
-    maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, toggleSidebar, hideTaskToast,
+    maskCnpj, maskCep, formatCnpj, formatCep, maskPhone, openModal, closeModal, toggleTheme, toggleDropdownMenu, closeAllDropdowns, toggleSidebar, hideTaskToast,
     viewDanfseModal, closeDanfseModal, danfseZoom,
     openCommandPalette, closeCommandPalette, onCommandPaletteInput,
     
@@ -64,17 +64,17 @@ window.App = {
     setDashboardDateMode, toggleDashboardYoY, toggleHideFinancialValues,
     
     // Clients
-    loadClients, renderClients, editClient, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey,
+    loadClients, renderClients, filterClientsTable, editClient, openNewClientModal, switchClientModalTab, toggleAuthType, saveClient, deleteClient, addPathTag, handlePathKey,
     toggleExplorer, browseFolders, selectCurrentFolder, usarSmtpPadrao, insertEmailVar, conferirDpsClient,
     
     // Invoices
-    loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, loadCompetenciaReport, downloadCompetenciaReport,
+    loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, updateInvoiceSelectionBar, clearInvoiceSelection, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, loadCompetenciaReport, downloadCompetenciaReport,
     syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, cancelSelectedInvoicesBatch,
     refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices,
     toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth,
 
     // Emission & ADN
-    initEmissionPage, switchEmissionTab, loadSavedCustomersAndServices,
+    initEmissionPage, switchEmissionTab, switchCadastrosSubTab, loadSavedCustomersAndServices,
     onSelectSavedCustomer, onSelectSavedService, onChangeCTribNac,
     onSelectNbsOption, loadAllNbsOptions,
     toggleAllClassTribOptions, toggleAllIndOpOptions,
@@ -103,10 +103,10 @@ window.App = {
     // System/About & Team Management & Help
     sendSupportMessage, checkUpdates, startUpdateDownload, applyDownloadedUpdate,
     downloadOfficialInstaller, installTauriSignedUpdate, openReleaseUrl, openDownloadedFolder,
-    initAbout, initHelpPage, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs,
+    initAbout, initHelpPage, switchAboutTab, loadSystemEnvironment, loadCatalogsStatus, syncOfficialCatalogs,
     downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, downloadDiagnosticsZip,
     loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig,
-    loadUsers, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator,
+    loadUsers, switchUsersTab, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator,
     toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser,
     loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage, exportAuditLogs,
     filterOperatorClientsList, toggleAllOperatorClients,
@@ -317,6 +317,9 @@ window.App = {
         const pill = document.getElementById('auth-user-pill');
         const lbl = document.getElementById('auth-topbar-label');
         const roleBadge = document.getElementById('auth-topbar-role');
+        const avatarChip = document.getElementById('auth-avatar-chip');
+        const menuName = document.getElementById('user-menu-fullname');
+        const menuSub = document.getElementById('user-menu-sub');
         const navUsers = document.getElementById('nav-users');
         if (!lbl || !pill) return;
         const rawUser = localStorage.getItem('nfse_user');
@@ -324,7 +327,12 @@ window.App = {
             try {
                 const u = JSON.parse(rawUser);
                 const isAdmin = u.role === 'admin';
-                lbl.innerText = u.full_name || u.username || 'Operador';
+                const displayName = u.full_name || u.username || 'Operador';
+                const initials = displayName.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join('').toUpperCase() || 'OP';
+                lbl.innerText = displayName;
+                if (avatarChip) avatarChip.innerText = initials;
+                if (menuName) menuName.innerText = displayName;
+                if (menuSub) menuSub.innerText = `@${u.username || 'operador'} · ${isAdmin ? 'Administrador' : 'Operador'}`;
                 if (roleBadge) {
                     roleBadge.innerText = isAdmin ? 'Admin' : 'Operador';
                     roleBadge.classList.toggle('is-admin', isAdmin);
@@ -334,6 +342,7 @@ window.App = {
                     navUsers.style.display = isAdmin ? 'flex' : 'none';
                 }
                 pill.style.display = 'inline-flex';
+                syncThemeMenuLabel();
                 return;
             } catch (e) {}
         }
@@ -538,12 +547,14 @@ window.App = {
 
     async init() {
         if (localStorage.getItem('theme') === 'light') document.body.classList.add('theme-light');
+        syncThemeMenuLabel();
         initSidebarState();
+        initResponsiveTablesObserver();
 
         // Global click listener for dropdowns
         document.addEventListener('click', e => {
             if (!e.target.closest('.dropdown')) {
-                document.querySelectorAll('.dropdown-menu.show').forEach(m => m.classList.remove('show'));
+                closeAllDropdowns();
             }
         });
 

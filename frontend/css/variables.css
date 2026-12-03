@@ -1,4 +1,4 @@
-/* --- CSS VARIABLES --- */
+/* --- CSS VARIABLES (Material Design 3 Tokens) --- */
 :root {
   color-scheme: dark;
   --bg:       #0a0c10;
@@ -11,6 +11,7 @@
   --accent:   #3b82f6;
   --accent-h: #2563eb;
   --accent-text: #60a5fa;
+  --accent-bg: rgba(59,130,246,0.13);
   --green:    #10b981;
   --green-text: #34d399;
   --green-bg: rgba(16,185,129,0.12);
@@ -25,6 +26,13 @@
   --text3:    #7c8ba1;
   --sans:     'Outfit', sans-serif;
   --mono:     'JetBrains Mono', monospace;
+  --space-1:  4px;
+  --space-2:  8px;
+  --space-3:  12px;
+  --space-4:  16px;
+  --space-5:  20px;
+  --space-6:  24px;
+  --touch-min: 44px;
   --r:        10px;
   --r2:       14px;
   --ctrl-h:   36px;
@@ -35,7 +43,8 @@
   --fs-body:          13px;
   --fs-label:         11.5px;
   --fs-caption:       11px;
-  --shadow:   0 10px 30px -10px rgba(0,0,0,0.5);
+  --shadow:    0 10px 30px -10px rgba(0,0,0,0.5);
+  --shadow-sm: 0 4px 14px -4px rgba(0,0,0,0.32);
 }
 
 body.theme-light {
@@ -51,8 +60,22 @@ body.theme-light {
   --text2:    #475569;
   --text3:    #64748b;
   --accent-text: #1d4ed8;
+  --accent-bg: rgba(37,99,235,0.10);
   --green-text: #047857;
   --amber-text: #b45309;
   --red-text: #b91c1c;
-  --shadow:   0 10px 30px -10px rgba(0,0,0,0.1);
+  --shadow:    0 10px 30px -10px rgba(0,0,0,0.1);
+  --shadow-sm: 0 4px 12px -4px rgba(15,23,42,0.08);
+}
+
+@media (max-width: 768px) {
+  :root {
+    --ctrl-h:   42px;
+    --ctrl-h-sm: 36px;
+    --fs-page-title:    16px;
+    --fs-card-title:    14.5px;
+    --fs-section-title: 12px;
+    --fs-body:          14px;
+    --fs-label:         11px;
+  }
 }

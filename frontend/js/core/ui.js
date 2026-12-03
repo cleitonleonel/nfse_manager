@@ -501,7 +501,160 @@ export async function uiPrompt(opts = {}) {
 export function toggleTheme() {
     const isLight = document.body.classList.toggle('theme-light');
     localStorage.setItem('theme', isLight ? 'light' : 'dark');
+    syncThemeMenuLabel();
     return isLight;
+}
+
+export function syncThemeMenuLabel() {
+    const label = document.getElementById('user-menu-theme-label');
+    if (!label) return;
+    const isLight = document.body.classList.contains('theme-light');
+    label.textContent = isLight ? 'Mudar para Tema Escuro' : 'Mudar para Tema Claro';
+}
+
+export function closeAllDropdowns() {
+    document.querySelectorAll('.dropdown-menu.show').forEach(m => m.classList.remove('show'));
+}
+
+export function toggleDropdownMenu(btnOrMenuId, event = null) {
+    if (event) event.stopPropagation();
+    let menu = null;
+    if (typeof btnOrMenuId === 'string') {
+        menu = document.getElementById(btnOrMenuId);
+    } else if (btnOrMenuId instanceof HTMLElement) {
+        menu = btnOrMenuId.nextElementSibling;
+    }
+    if (!menu) return;
+    const wasOpen = menu.classList.contains('show');
+    closeAllDropdowns();
+    if (!wasOpen) {
+        menu.classList.remove('dropdown-menu--auto-left');
+        menu.classList.add('show');
+        const rect = menu.getBoundingClientRect();
+        if (rect.left < 8) {
+            menu.classList.add('dropdown-menu--auto-left');
+        }
+    }
+}
+
+export function decorateResponsiveTable(table) {
+    if (!table || table.tagName !== 'TABLE') return;
+    const thead = table.querySelector('thead');
+    const tbody = table.querySelector('tbody');
+    if (!tbody) return;
+
+    const headerCells = thead ? Array.from(thead.querySelectorAll('th')) : [];
+    const labels = headerCells.map((th) => {
+        if (th.querySelector('input[type="checkbox"]')) return 'Selecionar';
+        return (th.textContent || '').replace(/\s+/g, ' ').trim();
+    });
+
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    const hasRealRows = rows.some((row) => {
+        const cells = Array.from(row.children).filter((el) => el.tagName === 'TD');
+        return !(cells.length === 1 && cells[0].hasAttribute('colspan'));
+    });
+
+    // Sincroniza barra auxiliar "Selecionar todos" no mobile quando thead tiver checkbox e houver linhas reais
+    const selectAllInput = thead ? thead.querySelector('input[type="checkbox"]') : null;
+    const container = table.closest('.tbl-container');
+    if (selectAllInput && container && container.parentElement) {
+        const barId = `mobile-select-bar-${selectAllInput.id || 'tbl'}`;
+        let bar = container.previousElementSibling;
+        if (!bar || !bar.classList.contains('tbl-mobile-select-bar') || bar.dataset.forSelect !== barId) {
+            bar = document.createElement('div');
+            bar.className = 'tbl-mobile-select-bar';
+            bar.dataset.forSelect = barId;
+            bar.innerHTML = `
+                <label>
+                    <input type="checkbox" data-mirror-select="1">
+                    <span>Selecionar todos os itens visíveis</span>
+                </label>
+            `;
+            container.parentElement.insertBefore(bar, container);
+            const mirror = bar.querySelector('input[type="checkbox"]');
+            if (mirror) {
+                mirror.checked = selectAllInput.checked;
+                mirror.addEventListener('change', () => {
+                    selectAllInput.checked = mirror.checked;
+                    selectAllInput.dispatchEvent(new Event('change', { bubbles: true }));
+                });
+                if (!selectAllInput.dataset.mobileMirrorBound) {
+                    selectAllInput.dataset.mobileMirrorBound = '1';
+                    selectAllInput.addEventListener('change', () => {
+                        const m = bar.querySelector('input[type="checkbox"]');
+                        if (m) m.checked = selectAllInput.checked;
+                    });
+                }
+            }
+        } else {
+            const mirror = bar.querySelector('input[type="checkbox"]');
+            if (mirror && mirror.checked !== selectAllInput.checked) {
+                mirror.checked = selectAllInput.checked;
+            }
+        }
+        bar.classList.toggle('is-empty', !hasRealRows);
+    }
+
+    for (const row of rows) {
+        const cells = Array.from(row.children).filter((el) => el.tagName === 'TD');
+        if (cells.length === 1 && cells[0].hasAttribute('colspan')) {
+            row.classList.add('tbl-row--empty');
+            cells[0].removeAttribute('data-label');
+            continue;
+        }
+        row.classList.remove('tbl-row--empty');
+        cells.forEach((td, idx) => {
+            const label = labels[idx] || '';
+            if (label && td.getAttribute('data-label') !== label) {
+                td.setAttribute('data-label', label);
+            }
+            const hasCheckboxOnly =
+                Boolean(td.querySelector('input[type="checkbox"]')) &&
+                !td.querySelector('button, a, input[type="text"], input[type="number"], select') &&
+                (td.textContent || '').trim().length <= 2;
+            const normLabel = label.toLowerCase();
+            const hasButtons = Boolean(td.querySelector('button, .btn, .btn-action, .table-actions-inline'));
+            const isActionCol =
+                hasButtons &&
+                (normLabel.includes('aç') ||
+                    normLabel.includes('arquiv') ||
+                    idx >= labels.length - 2);
+            const hasStackContent =
+                !hasCheckboxOnly &&
+                !isActionCol &&
+                (Boolean(td.querySelector('.tbl-cell-chip--key, .inv-meta-row, .user-identity-cell, input.form-input, select.form-input, textarea')) ||
+                    (td.textContent || '').trim().length > 38);
+
+            td.classList.toggle('tbl-cell--check', hasCheckboxOnly);
+            td.classList.toggle('tbl-cell--actions', isActionCol);
+            td.classList.toggle('tbl-cell--stack', hasStackContent);
+        });
+    }
+}
+
+let responsiveTablesObserver = null;
+let responsiveTablesRaf = null;
+
+export function decorateAllResponsiveTables(root = document) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    root.querySelectorAll('table.tbl').forEach((tbl) => decorateResponsiveTable(tbl));
+}
+
+export function initResponsiveTablesObserver() {
+    decorateAllResponsiveTables(document);
+    if (responsiveTablesObserver || typeof MutationObserver === 'undefined') return;
+    const target = document.getElementById('app-content') || document.body;
+    if (!target) return;
+
+    responsiveTablesObserver = new MutationObserver(() => {
+        if (responsiveTablesRaf) return;
+        responsiveTablesRaf = requestAnimationFrame(() => {
+            responsiveTablesRaf = null;
+            decorateAllResponsiveTables(target);
+        });
+    });
+    responsiveTablesObserver.observe(target, { childList: true, subtree: true });
 }
 
 export function initSidebarState() {

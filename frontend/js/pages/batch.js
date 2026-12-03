@@ -15,15 +15,22 @@ export function switchLoteMode(mode = 'planilha') {
     const isPlanilha = mode !== 'rapido';
     if (planilhaEl) planilhaEl.style.display = isPlanilha ? 'block' : 'none';
     if (rapidoEl) rapidoEl.style.display = isPlanilha ? 'none' : 'block';
-    if (btnPlanilha) btnPlanilha.className = isPlanilha ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
-    if (btnRapido) btnRapido.className = !isPlanilha ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+    if (btnPlanilha) {
+        btnPlanilha.classList.toggle('active', isPlanilha);
+        btnPlanilha.setAttribute('aria-selected', isPlanilha ? 'true' : 'false');
+    }
+    if (btnRapido) {
+        btnRapido.classList.toggle('active', !isPlanilha);
+        btnRapido.setAttribute('aria-selected', !isPlanilha ? 'true' : 'false');
+    }
 }
 
 export function updateBatchSelectionCount() {
     const countEl = document.getElementById('batch-selected-count');
-    if (!countEl) return;
+    const bulkBar = document.getElementById('batch-bulk-bar');
     const count = document.querySelectorAll('.batch-item-check:checked').length;
-    countEl.textContent = `${count} selecionado(s)`;
+    if (countEl) countEl.textContent = `${count} selecionado(s)`;
+    if (bulkBar) bulkBar.classList.toggle('is-visible', count > 0);
 }
 
 function escapeHtml(txt) {
@@ -45,7 +52,7 @@ async function fetchDownloadWithAuth(url, filename) {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(objUrl);
+    setTimeout(() => URL.revokeObjectURL(objUrl), 1500);
 }
 
 export async function downloadBatchTemplate(fmt = 'xlsx') {

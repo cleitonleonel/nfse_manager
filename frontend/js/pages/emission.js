@@ -92,10 +92,12 @@ export function switchEmissionTab(tab) {
         const el = document.getElementById(`emission-tab-${t}`);
         const btn = document.getElementById(`tab-btn-${t}`);
         if (el) {
-            el.style.display = t === tab ? (t === 'emitir' || t === 'cadastros' ? 'grid' : 'block') : 'none';
+            el.style.display = t === tab ? (t === 'emitir' ? 'grid' : 'block') : 'none';
         }
         if (btn) {
-            btn.className = t === tab ? 'btn btn-primary btn-sm' : 'btn btn-secondary btn-sm';
+            const isActive = t === tab;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
         }
     });
     if (tab === 'lote') {
@@ -104,6 +106,36 @@ export function switchEmissionTab(tab) {
     }
     if (tab === 'fila') loadFilaContingencia();
     if (tab === 'cadastros') renderSavedRegistriesTables();
+}
+
+export function switchCadastrosSubTab(subtab = 'tomadores') {
+    const isTomadores = subtab !== 'servicos';
+    const panelTom = document.getElementById('cadastros-panel-tomadores');
+    const panelSrv = document.getElementById('cadastros-panel-servicos');
+    const btnTom = document.getElementById('cadastros-subtab-tomadores');
+    const btnSrv = document.getElementById('cadastros-subtab-servicos');
+    if (panelTom) panelTom.style.display = isTomadores ? 'block' : 'none';
+    if (panelSrv) panelSrv.style.display = isTomadores ? 'none' : 'block';
+    if (btnTom) {
+        btnTom.classList.toggle('active', isTomadores);
+        btnTom.setAttribute('aria-selected', isTomadores ? 'true' : 'false');
+    }
+    if (btnSrv) {
+        btnSrv.classList.toggle('active', !isTomadores);
+        btnSrv.setAttribute('aria-selected', !isTomadores ? 'true' : 'false');
+    }
+}
+
+export function syncEmissionCollapsibleSummaries() {
+    const reformaSummary = document.getElementById('em-reforma-summary-inline');
+    if (reformaSummary) {
+        const cClass = document.getElementById('em-cclasstrib')?.value || '000001';
+        const cInd = document.getElementById('em-cindop')?.value || '100301';
+        const hasImovel = Boolean(document.getElementById('em-imovel-enabled')?.checked);
+        reformaSummary.textContent = hasImovel
+            ? `cClassTrib ${cClass} · cIndOp ${cInd} · Bem Imóvel ativo`
+            : `cClassTrib ${cClass} · cIndOp ${cInd}`;
+    }
 }
 
 function getEmissionCompetenciaIso() {
@@ -841,6 +873,7 @@ export async function saveCurrentServiceFromEmission() {
 export async function recalculateEmissionPreview() {
     const valor = parseFloat(document.getElementById('em-valor')?.value || '0');
     if (!valor || valor <= 0) return;
+    syncEmissionCollapsibleSummaries();
 
     const aliqIss = parseFloat(document.getElementById('em-aliq-iss')?.value || '2');
     const cClassTrib = document.getElementById('em-cclasstrib')?.value || '000001';
@@ -1065,8 +1098,8 @@ export async function loadFilaContingencia() {
               <td style="font-size:11.5px; color:var(--text3);">${Number(i.tentativas_envio || 0)} tent. — ${escapeHtml(i.ultimo_erro_envio || 'Pronta para envio')}</td>
               <td>
                 <div class="table-actions-inline">
-                  <button class="btn btn-primary btn-sm" onclick="App.reenviarFilaContingencia([${safeId}])" style="font-size:11px; padding:6px 12px;">Transmitir Agora</button>
-                  <button class="btn btn-secondary btn-sm btn-action-danger" onclick="App.cancelarItemFila(${safeId})" style="font-size:11px; padding:6px 10px;" title="Cancelar e remover da fila">Cancelar</button>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="App.reenviarFilaContingencia([${safeId}])">Transmitir Agora</button>
+                  <button type="button" class="btn btn-secondary btn-sm btn-action-danger" onclick="App.cancelarItemFila(${safeId})" title="Cancelar e remover da fila">Cancelar</button>
                 </div>
               </td>
             </tr>
@@ -1211,13 +1244,24 @@ export function renderSavedRegistriesTables() {
 }
 
 export function updateSavedSelectionCounts() {
+    const custChecked = document.querySelectorAll('.saved-cust-check:checked').length;
     const custCount = document.getElementById('cust-selected-count');
+    const custBar = document.getElementById('cust-bulk-bar');
     if (custCount) {
-        custCount.textContent = `${document.querySelectorAll('.saved-cust-check:checked').length} selecionado(s)`;
+        custCount.textContent = `${custChecked} selecionado(s)`;
     }
+    if (custBar) {
+        custBar.classList.toggle('is-visible', custChecked > 0);
+    }
+
+    const srvChecked = document.querySelectorAll('.saved-srv-check:checked').length;
     const srvCount = document.getElementById('srv-selected-count');
+    const srvBar = document.getElementById('srv-bulk-bar');
     if (srvCount) {
-        srvCount.textContent = `${document.querySelectorAll('.saved-srv-check:checked').length} selecionado(s)`;
+        srvCount.textContent = `${srvChecked} selecionado(s)`;
+    }
+    if (srvBar) {
+        srvBar.classList.toggle('is-visible', srvChecked > 0);
     }
 }
 
