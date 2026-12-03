@@ -239,3 +239,18 @@ curl -X POST "http://localhost:8000/api/clients" \
 | `POST` | `/api/analytics/enrich-xml` | Extrai valores e números de XMLs já baixados |
 | `GET` | `/api/reports/export` | Exporta relatório em `format=json|csv|xlsx` |
 | `GET` | `/api/reports/competencia` | Conferência mensal por `competencia=YYYY-MM` em `format=json|csv|xlsx|pdf` (separa notas ativas, canceladas/substituídas e pendentes na fila) |
+
+---
+
+## 9. Tomadores em Massa, Conferência DPS, Estorno em Lote, Locação (`LC 214/2025`) e Diagnóstico LGPD
+
+| Método | Rota | Descrição |
+| :--- | :--- | :--- |
+| `GET` | `/api/customers/groups` | Lista grupos distintos de tomadores com contagem respeitando RBAC |
+| `GET` | `/api/customers/export` | Exporta tomadores filtrados (`client_id`, `q`, `grupo`) em `format=xlsx|csv` (defesa anti-Formula Injection) |
+| `POST` | `/api/customers/import/preview` | Pré-visualiza e valida planilha CSV/XLSX de tomadores (dry-run) antes de gravar |
+| `POST` | `/api/adn/dps/conferir` | Analisa sequência DPS da série, detecta lacunas, consulta ADN (`consultar_dps`) e recalibra `ultimo_numero_dps` |
+| `POST` | `/api/adn/nfse/cancelar-lote` | Estorna (`e101101`) múltiplas notas selecionadas (`invoice_ids`) ou de um lote (`batch_id`), sincronizando `BatchImportItem` |
+| `POST` | `/api/tax/calculate-locacao` | Calcula Redutor Social residencial (`LC 214/2025` Art. 260), IBS/CBS (`cClassTrib 200027`, redução 70%) e vencimento mensal |
+| `GET` | `/api/audit-logs/export` | (**Admin**) Exporta trilha de auditoria em `csv`/`json` com anonimização LGPD ativada por padrão |
+| `GET` | `/api/system/diagnostics/export` | (**Admin**) Exporta pacote `.zip` de diagnóstico para suporte com mascaramento LGPD de PII e redação de segredos |

@@ -77,6 +77,12 @@
                     <option value="error">Erro</option>
                     <option value="denied">Negado</option>
                 </select>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.exportAuditLogs('csv', true)" title="Exportar trilha filtrada em CSV anonimizado (LGPD)">
+                    Exportar CSV (LGPD)
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.exportAuditLogs('json', true)" title="Exportar trilha filtrada em JSON anonimizado (LGPD)">
+                    Exportar JSON (LGPD)
+                </button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="App.loadAuditLogs(1)" title="Atualizar trilha de auditoria">
                     <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
                     Atualizar

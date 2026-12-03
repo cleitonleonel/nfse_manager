@@ -181,12 +181,14 @@ export async function loadSavedCustomersAndServices() {
             if (savedCustomers.length > 0) {
                 html += savedCustomers.map(c => {
                     const docPart = c.documento ? ` (${c.documento})` : '';
+                    const grpPart = c.grupo ? `[${c.grupo}] ` : '';
                     const name = c.razao_social || c.documento || 'Tomador';
-                    return `<option value="${c.id}">${name}${docPart}</option>`;
+                    return `<option value="${c.id}">${escapeAttr(grpPart + name + docPart)}</option>`;
                 }).join('');
             }
             custSel.innerHTML = html;
         }
+        syncCustomerGroupControls();
 
         const srvSel = document.getElementById('em-service-select');
         if (srvSel) {
@@ -240,6 +242,8 @@ export function onSelectSavedCustomer(customerId) {
         if (comp) comp.value = c.complemento;
     }
     document.getElementById('em-tomador-ibge').value = c.codigo_municipio || '3201308';
+    const grpEl = document.getElementById('em-tomador-grupo');
+    if (grpEl) grpEl.value = c.grupo || '';
 }
 
 export async function onSelectSavedService(val) {
@@ -316,6 +320,99 @@ export function onSelectIndOp(val) {
             const opt = document.getElementById('em-cindop')?.selectedOptions?.[0];
             hintIndop.innerHTML = `<span>${opt ? opt.text : `Indicador de Operação ${val}`}</span>`;
         }
+    }
+    if (['020101', '020201', '020301'].includes(String(val))) {
+        const chk = document.getElementById('em-imovel-enabled');
+        const sec = document.getElementById('em-imovel-section');
+        if (chk) chk.checked = true;
+        if (sec) sec.style.display = 'block';
+    }
+    recalculateEmissionPreview();
+}
+
+function getImovelPayloadFromForm() {
+    const enabled = document.getElementById('em-imovel-enabled')?.checked;
+    if (!enabled) return null;
+    const insc = (document.getElementById('em-imovel-insc')?.value || '').trim();
+    const cib = (document.getElementById('em-imovel-cib')?.value || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    const cep = (document.getElementById('em-imovel-cep')?.value || '').replace(/\D/g, '');
+    const lgr = (document.getElementById('em-imovel-lgr')?.value || '').trim();
+    const nro = (document.getElementById('em-imovel-nro')?.value || '').trim();
+    const cpl = (document.getElementById('em-imovel-cpl')?.value || '').trim();
+    const bairro = (document.getElementById('em-imovel-bairro')?.value || '').trim();
+
+    if (cib.length === 8) {
+        const obj = { cCIB: cib };
+        if (insc) obj.inscImobFisc = insc;
+        return obj;
+    }
+    if (cep.length === 8 && lgr && nro && bairro) {
+        const end = { CEP: cep, xLgr: lgr, nro, xBairro: bairro };
+        if (cpl) end.xCpl = cpl;
+        const obj = { end };
+        if (insc) obj.inscImobFisc = insc;
+        return obj;
+    }
+    return null;
+}
+
+export function toggleImovelMode() {
+    const enabled = document.getElementById('em-imovel-enabled')?.checked;
+    const sec = document.getElementById('em-imovel-section');
+    if (sec) sec.style.display = enabled ? 'block' : 'none';
+    recalculateEmissionPreview();
+}
+
+export async function applyLocacaoImovelPreset(updateFields = true) {
+    const chk = document.getElementById('em-imovel-enabled');
+    const sec = document.getElementById('em-imovel-section');
+    if (chk) chk.checked = true;
+    if (sec) sec.style.display = 'block';
+
+    if (updateFields) {
+        ensureSelectHasOption('em-cclasstrib', '200027');
+        ensureSelectHasOption('em-cindop', '020101');
+        const cClassEl = document.getElementById('em-cclasstrib');
+        if (cClassEl) cClassEl.value = '200027';
+        const cIndEl = document.getElementById('em-cindop');
+        if (cIndEl) cIndEl.value = '020101';
+        const aliqIssEl = document.getElementById('em-aliq-iss');
+        if (aliqIssEl) aliqIssEl.value = '0.00';
+    }
+
+    const valorAluguel = parseFloat(document.getElementById('em-valor')?.value || '0') || 0;
+    const tipoLoc = document.getElementById('em-locacao-tipo')?.value || 'residencial';
+    const diaVenc = parseInt(document.getElementById('em-locacao-dia-venc')?.value || '10', 10) || 10;
+    const cib = (document.getElementById('em-imovel-cib')?.value || '').trim();
+    const insc = (document.getElementById('em-imovel-insc')?.value || '').trim();
+    const lgr = (document.getElementById('em-imovel-lgr')?.value || '').trim();
+    const nro = (document.getElementById('em-imovel-nro')?.value || '').trim();
+    const bairro = (document.getElementById('em-imovel-bairro')?.value || '').trim();
+    const endResumo = [lgr, nro, bairro].filter(Boolean).join(', ');
+
+    try {
+        const res = await api('/tax/calculate-locacao', 'POST', {
+            valor_aluguel: valorAluguel,
+            tipo_locacao: tipoLoc,
+            dia_vencimento: diaVenc,
+            c_cib: cib || null,
+            insc_imob_fisc: insc || null,
+            endereco_resumo: endResumo || null,
+        });
+        const sumEl = document.getElementById('em-locacao-summary');
+        if (sumEl) {
+            sumEl.style.display = 'block';
+            sumEl.textContent = `Locação ${res.tipo_locacao} · Vencimento: ${res.data_vencimento_br} · Redutor Social: ${fmtBRL(res.redutor_social_aplicado)} · Base IBS/CBS: ${fmtBRL(res.base_tributavel_ibscbs)} (Redução 70% — cClassTrib 200027)`;
+        }
+        if (updateFields && res.descricao_sugerida) {
+            const descEl = document.getElementById('em-descricao');
+            if (descEl) descEl.value = res.descricao_sugerida;
+        }
+        if (updateFields) {
+            completeTaskToast('Padrão Locação Aplicado', `cClassTrib 200027 / cIndOp 020101 · Vencimento ${res.data_vencimento_br}.`, 3500);
+        }
+    } catch (e) {
+        console.warn('Erro ao calcular locação de imóvel:', e);
     }
     recalculateEmissionPreview();
 }
@@ -685,6 +782,7 @@ export async function saveCurrentCustomerFromEmission() {
             bairro: document.getElementById('em-tomador-bairro')?.value || null,
             complemento: document.getElementById('em-tomador-complemento')?.value || null,
             codigo_municipio: document.getElementById('em-tomador-ibge')?.value || '3201308',
+            grupo: (document.getElementById('em-tomador-grupo')?.value || '').trim() || null,
         });
         await loadSavedCustomersAndServices();
         completeTaskToast('Tomador Salvo', 'Tomador salvo com sucesso para emissões futuras!', 3500);
@@ -754,9 +852,29 @@ export async function recalculateEmissionPreview() {
     const compIso = getEmissionCompetenciaIso();
 
     try {
+        const isLocacao200027 = Boolean(document.getElementById('em-imovel-enabled')?.checked) && cClassTrib === '200027';
+        const locResumoEl = document.getElementById('em-locacao-summary');
+        let valorParaCalculo = valor;
+        if (isLocacao200027) {
+            const tipoLoc = document.getElementById('em-locacao-tipo')?.value || 'residencial';
+            const diaVenc = parseInt(document.getElementById('em-locacao-dia-venc')?.value || '10', 10) || 10;
+            const locCalc = await api('/tax/calculate-locacao', 'POST', {
+                valor_aluguel: valor,
+                tipo_locacao: tipoLoc,
+                dia_vencimento: diaVenc,
+                data_competencia: compIso,
+            }).catch(() => null);
+            if (locCalc) {
+                valorParaCalculo = locCalc.base_tributavel_ibscbs > 0 ? locCalc.base_tributavel_ibscbs : valor;
+                if (locResumoEl) {
+                    locResumoEl.style.display = 'block';
+                    locResumoEl.textContent = `Locação ${locCalc.tipo_locacao} · Vencimento: ${locCalc.data_vencimento_br} · Redutor Social: ${fmtBRL(locCalc.redutor_social_aplicado)} · Base IBS/CBS: ${fmtBRL(locCalc.base_tributavel_ibscbs)} (Redução 70% — cClassTrib 200027)`;
+                }
+            }
+        }
         const [calc, valid] = await Promise.all([
             api('/tax/calculate', 'POST', {
-                valor_servicos: valor,
+                valor_servicos: valorParaCalculo,
                 regime_prestador: 'normal',
                 cClassTrib,
                 cIndOp,
@@ -773,6 +891,7 @@ export async function recalculateEmissionPreview() {
                 cTribNac,
                 cNBS,
                 data_competencia: compIso,
+                temImovel: Boolean(getImovelPayloadFromForm()),
             }).catch(() => null),
         ]);
 
@@ -849,6 +968,7 @@ function buildEmissionRequestPayload(transmitir = true) {
             aliquota_iss: parseFloat(document.getElementById('em-aliq-iss')?.value || '2'),
             iss_retido: document.getElementById('em-iss-retido')?.checked || false,
             reter_federais: document.getElementById('em-reter-federais')?.checked || false,
+            ...(getImovelPayloadFromForm() ? { imovel: getImovelPayloadFromForm(), temImovel: true } : {}),
         },
     };
 }
@@ -992,24 +1112,81 @@ export async function cancelarItemFila(invoiceId) {
     }
 }
 
+function getDistinctCustomerGroups() {
+    const counts = new Map();
+    let semGrupo = 0;
+    for (const c of savedCustomers) {
+        const g = (c.grupo || '').trim();
+        if (g) {
+            counts.set(g, (counts.get(g) || 0) + 1);
+        } else {
+            semGrupo += 1;
+        }
+    }
+    const groups = Array.from(counts.entries())
+        .sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'))
+        .map(([grupo, total]) => ({ grupo, total }));
+    return { groups, semGrupo };
+}
+
+function syncCustomerGroupControls() {
+    const { groups, semGrupo } = getDistinctCustomerGroups();
+    const datalist = document.getElementById('em-customer-groups-list');
+    if (datalist) {
+        datalist.innerHTML = groups.map(g => `<option value="${escapeAttr(g.grupo)}"></option>`).join('');
+    }
+    for (const selId of ['cust-group-filter', 'lote-group-filter']) {
+        const sel = document.getElementById(selId);
+        if (!sel) continue;
+        const prev = sel.value;
+        let html = `<option value="">Todos os Grupos (${savedCustomers.length})</option>`;
+        html += groups.map(g => `<option value="${escapeAttr(g.grupo)}">${escapeAttr(g.grupo)} (${g.total})</option>`).join('');
+        if (semGrupo > 0) {
+            html += `<option value="__SEM_GRUPO__">Sem grupo (${semGrupo})</option>`;
+        }
+        sel.innerHTML = html;
+        if (prev && Array.from(sel.options).some(o => o.value === prev)) {
+            sel.value = prev;
+        }
+    }
+}
+
 export function renderSavedRegistriesTables() {
     const custMaster = document.getElementById('cust-check-all');
     if (custMaster) custMaster.checked = false;
     const custTbody = document.getElementById('saved-customers-tbody');
     if (custTbody) {
-        custTbody.innerHTML = savedCustomers.length === 0
-            ? `<tr><td colspan="5" style="text-align:center; color:var(--text3); padding:16px;">Nenhum tomador cadastrado.</td></tr>`
-            : savedCustomers.map(c => `
+        const q = (document.getElementById('cust-search-input')?.value || '').trim().toLowerCase();
+        const grpFilter = (document.getElementById('cust-group-filter')?.value || '').trim();
+        const filtered = savedCustomers.filter(c => {
+            const g = (c.grupo || '').trim();
+            if (grpFilter === '__SEM_GRUPO__' && g !== '') return false;
+            if (grpFilter && grpFilter !== '__SEM_GRUPO__' && g.toLowerCase() !== grpFilter.toLowerCase()) return false;
+            if (q) {
+                const hay = `${c.documento || ''} ${c.razao_social || ''} ${g} ${c.email || ''}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+
+        custTbody.innerHTML = filtered.length === 0
+            ? `<tr><td colspan="6" style="text-align:center; color:var(--text3); padding:16px;">Nenhum tomador encontrado para os filtros aplicados.</td></tr>`
+            : filtered.map(c => {
+                const grpBadge = c.grupo
+                    ? `<span class="badge badge-info" style="font-size:11px;">${escapeAttr(c.grupo)}</span>`
+                    : `<span style="color:var(--text3); font-size:11.5px;">—</span>`;
+                return `
                 <tr>
                   <td><input type="checkbox" class="saved-cust-check" value="${c.id}" onchange="App.updateSavedSelectionCounts()"></td>
-                  <td style="font-family:var(--mono); font-size:12px;">${c.documento}</td>
-                  <td style="font-weight:500;">${c.razao_social || '-'}</td>
-                  <td>${c.codigo_municipio || '-'}</td>
+                  <td style="font-family:var(--mono); font-size:12px;">${escapeAttr(c.documento || '-')}</td>
+                  <td style="font-weight:500;">${escapeAttr(c.razao_social || '-')}</td>
+                  <td>${grpBadge}</td>
+                  <td>${escapeAttr(c.codigo_municipio || '-')}</td>
                   <td>
                     <button type="button" class="btn btn-secondary btn-sm btn-action-danger" onclick="App.deleteSavedCustomer(${c.id})" title="Excluir tomador">Excluir</button>
                   </td>
-                </tr>
-            `).join('');
+                </tr>`;
+            }).join('');
     }
 
     const srvMaster = document.getElementById('srv-check-all');
@@ -1186,23 +1363,63 @@ export function renderLoteTab() {
     const tbody = document.getElementById('lote-customers-tbody');
     if (!tbody) return;
     if (savedCustomers.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--text3); padding:16px;">Nenhum tomador cadastrado. Importe uma planilha na aba Cadastros Recorrentes.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--text3); padding:16px;">Nenhum tomador cadastrado. Importe uma planilha na aba Cadastros Recorrentes.</td></tr>`;
         return;
     }
 
-    tbody.innerHTML = savedCustomers.map(c => `
-        <tr>
+    tbody.innerHTML = savedCustomers.map(c => {
+        const grpVal = (c.grupo || '').trim();
+        const grpBadge = grpVal
+            ? `<span class="badge badge-info" style="font-size:11px;">${escapeAttr(grpVal)}</span>`
+            : `<span style="color:var(--text3); font-size:11.5px;">—</span>`;
+        return `
+        <tr data-customer-group="${escapeAttr(grpVal.toLowerCase())}">
           <td><input type="checkbox" class="lote-customer-check" value="${c.id}"></td>
           <td style="font-family:var(--mono); font-size:12px;">${escapeAttr(c.documento || '-')}</td>
           <td style="font-weight:500;">${escapeAttr(c.razao_social || '-')}</td>
+          <td>${grpBadge}</td>
           <td>${escapeAttr(c.email || '-')}</td>
           <td>
             <input type="number" step="0.01" min="0" class="form-input lote-valor-custom" data-customer-id="${c.id}" placeholder="Padrão do serviço" style="max-width:160px; padding:6px 10px;">
           </td>
-        </tr>
-    `).join('');
+        </tr>`;
+    }).join('');
+    filterLoteCustomersByGroup();
 
     loadRecurringTemplates();
+}
+
+export function filterLoteCustomersByGroup() {
+    const grpFilter = (document.getElementById('lote-group-filter')?.value || '').trim().toLowerCase();
+    document.querySelectorAll('#lote-customers-tbody tr[data-customer-group]').forEach(tr => {
+        const rowGrp = tr.dataset.customerGroup || '';
+        let visible = true;
+        if (grpFilter === '__sem_grupo__') {
+            visible = rowGrp === '';
+        } else if (grpFilter) {
+            visible = rowGrp === grpFilter;
+        }
+        tr.style.display = visible ? '' : 'none';
+        if (!visible) {
+            const cb = tr.querySelector('.lote-customer-check');
+            if (cb) cb.checked = false;
+        }
+    });
+    const master = document.getElementById('lote-check-all');
+    if (master) master.checked = false;
+}
+
+export function selectVisibleLoteCustomers() {
+    let marked = 0;
+    document.querySelectorAll('#lote-customers-tbody tr[data-customer-group]').forEach(tr => {
+        if (tr.style.display === 'none') return;
+        const cb = tr.querySelector('.lote-customer-check');
+        if (cb) {
+            cb.checked = true;
+            marked += 1;
+        }
+    });
+    completeTaskToast('Grupo Selecionado', `${marked} tomador(es) marcado(s) para o lote.`, 2500);
 }
 
 export async function loadRecurringTemplates() {
@@ -1429,8 +1646,14 @@ export async function deleteSelectedRecurringTemplate() {
 
 export function toggleAllLoteCustomers(masterCheckbox) {
     const checked = Boolean(masterCheckbox?.checked);
-    document.querySelectorAll('.lote-customer-check').forEach(cb => {
-        cb.checked = checked;
+    document.querySelectorAll('#lote-customers-tbody tr').forEach(tr => {
+        const cb = tr.querySelector('.lote-customer-check');
+        if (!cb) return;
+        if (tr.style.display === 'none') {
+            cb.checked = false;
+        } else {
+            cb.checked = checked;
+        }
     });
 }
 
@@ -1522,15 +1745,147 @@ export async function downloadImportTemplate(kind, fmt = 'xlsx') {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
     } catch (e) {
         await uiAlert({ title: 'Erro ao baixar modelo', message: e.message, variant: 'error' });
+    }
+}
+
+let pendingCustomerImportFile = null;
+
+export async function exportCustomersSpreadsheet(fmt = 'xlsx') {
+    const params = new URLSearchParams({ format: fmt });
+    const clientId = state.getGlobalClientId();
+    if (clientId) params.set('client_id', String(clientId));
+    const q = (document.getElementById('cust-search-input')?.value || '').trim();
+    if (q) params.set('q', q);
+    const grp = (document.getElementById('cust-group-filter')?.value || '').trim();
+    if (grp) params.set('grupo', grp);
+
+    try {
+        const res = await authFetch(`/api/customers/export?${params.toString()}`);
+        if (!res.ok) throw new Error(await res.text());
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `tomadores_exportados.${fmt}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        completeTaskToast('Exportação Concluída', `Planilha de tomadores (${fmt.toUpperCase()}) baixada.`, 3000);
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao exportar tomadores', message: e.message, variant: 'error' });
+    }
+}
+
+export async function refreshCustomerImportPreview() {
+    if (!pendingCustomerImportFile) return;
+    const box = document.getElementById('customer-import-preview-box');
+    const titleEl = document.getElementById('cust-preview-title');
+    const summaryEl = document.getElementById('cust-preview-summary');
+    const tbody = document.getElementById('cust-preview-tbody');
+    const confirmBtn = document.getElementById('btn-confirm-customer-import');
+    const atualizar = document.getElementById('cust-preview-update-existing')?.checked !== false;
+
+    const formData = new FormData();
+    formData.append('file', pendingCustomerImportFile);
+    formData.append('atualizar_existentes', atualizar ? 'true' : 'false');
+    const clientId = state.getGlobalClientId();
+    if (clientId) formData.append('client_id', String(clientId));
+
+    try {
+        showTaskToast('Validando Planilha', `Analisando ${pendingCustomerImportFile.name}...`, { autoProgress: true });
+        const prev = await api('/customers/import/preview', 'POST', formData);
+        completeTaskToast('Prévia Pronta', `${prev.novos} novo(s), ${prev.atualizar} a atualizar, ${prev.erros_count} erro(s).`, 3000);
+
+        if (titleEl) titleEl.textContent = `Prévia de Importação — ${prev.filename}`;
+        if (summaryEl) {
+            summaryEl.textContent = `Total: ${prev.total_lidas} | Novos: ${prev.novos} | Atualizar: ${prev.atualizar} | Ignorados: ${prev.ignorados} | Avisos: ${prev.avisos_count} | Erros: ${prev.erros_count}`;
+        }
+        const badgeMap = {
+            novo: '<span class="badge badge-success">Novo</span>',
+            atualizar: '<span class="badge badge-info">Atualizar</span>',
+            ignorado: '<span class="badge badge-secondary">Ignorado</span>',
+            erro: '<span class="badge badge-danger">Erro</span>',
+        };
+        if (tbody) {
+            const items = prev.itens || [];
+            tbody.innerHTML = items.length === 0
+                ? `<tr><td colspan="6" style="text-align:center; color:var(--text3); padding:12px;">Nenhuma linha encontrada na planilha.</td></tr>`
+                : items.slice(0, 200).map(it => {
+                    const msgs = [...(it.erros || []), ...(it.avisos || [])];
+                    const msgHtml = msgs.length
+                        ? `<span style="color:${it.acao === 'erro' ? 'var(--danger)' : 'var(--warning)'}; font-size:11.5px;">${escapeAttr(msgs.join(' • '))}</span>`
+                        : `<span style="color:var(--success); font-size:11.5px;">OK</span>`;
+                    return `
+                    <tr>
+                      <td>${it.linha ?? '-'}</td>
+                      <td>${badgeMap[it.acao] || escapeAttr(it.acao)}</td>
+                      <td style="font-family:var(--mono); font-size:11.5px;">${escapeAttr(it.documento || '-')}</td>
+                      <td>${escapeAttr(it.razao_social || '-')}</td>
+                      <td>${escapeAttr(it.grupo || '—')}</td>
+                      <td>${msgHtml}</td>
+                    </tr>`;
+                }).join('');
+        }
+        if (confirmBtn) {
+            confirmBtn.disabled = (prev.novos + prev.atualizar) === 0;
+        }
+        if (box) box.style.display = 'block';
+    } catch (e) {
+        pendingCustomerImportFile = null;
+        failTaskToast('Erro na Validação', e.message);
+        await uiAlert({ title: 'Erro ao validar planilha de tomadores', message: e.message, variant: 'error' });
+    }
+}
+
+export function cancelCustomerImportPreview() {
+    pendingCustomerImportFile = null;
+    const box = document.getElementById('customer-import-preview-box');
+    if (box) box.style.display = 'none';
+}
+
+export async function confirmCustomerImport() {
+    if (!pendingCustomerImportFile) return;
+    const file = pendingCustomerImportFile;
+    const atualizar = document.getElementById('cust-preview-update-existing')?.checked !== false;
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('atualizar_existentes', atualizar ? 'true' : 'false');
+    const clientId = state.getGlobalClientId();
+    if (clientId) formData.append('client_id', String(clientId));
+
+    try {
+        showTaskToast('Importando Tomadores', `Gravando ${file.name}...`, { autoProgress: true });
+        const res = await api('/customers/import', 'POST', formData);
+        cancelCustomerImportPreview();
+        completeTaskToast('Importação Concluída', `Criados: ${res.criados} | Atualizados: ${res.atualizados}`, 4500);
+        await loadSavedCustomersAndServices();
+        const errs = (res.erros || []).slice(0, 5).map(e => (typeof e === 'string' ? e : `Linha ${e.linha}: ${e.erro}`)).join('\n');
+        await uiAlert({
+            title: 'Importação de Tomadores Concluída',
+            message: `Linhas lidas: ${res.total_lidas}\nCriados: ${res.criados}\nAtualizados: ${res.atualizados}\nIgnorados: ${res.ignorados}`,
+            infoBadge: errs ? `Erros ignorados:\n${errs}` : '',
+            variant: errs ? 'warning' : 'success',
+        });
+    } catch (e) {
+        failTaskToast('Erro ao Importar Tomadores', e.message);
+        await uiAlert({ title: 'Erro ao importar planilha de tomadores', message: e.message, variant: 'error' });
     }
 }
 
 export async function handleImportSpreadsheet(kind, inputEl) {
     const file = inputEl?.files?.[0];
     if (!file) return;
+
+    if (kind === 'customers') {
+        pendingCustomerImportFile = file;
+        if (inputEl) inputEl.value = '';
+        await refreshCustomerImportPreview();
+        return;
+    }
 
     const formData = new FormData();
     formData.append('file', file);
@@ -1540,15 +1895,15 @@ export async function handleImportSpreadsheet(kind, inputEl) {
         formData.append('client_id', String(clientId));
     }
 
-    const endpoint = kind === 'customers' ? '/customers/import' : '/service-items/import';
-    const label = kind === 'customers' ? 'Tomadores' : 'Serviços';
+    const endpoint = '/service-items/import';
+    const label = 'Serviços';
 
     try {
         showTaskToast(`Importando ${label}`, `Processando arquivo ${file.name}...`, { autoProgress: true });
         const res = await api(endpoint, 'POST', formData);
         completeTaskToast(`Importação de ${label} Concluída`, `Criados: ${res.criados} | Atualizados: ${res.atualizados}`, 4500);
         await loadSavedCustomersAndServices();
-        const errs = (res.erros || []).slice(0, 5).join('\n');
+        const errs = (res.erros || []).slice(0, 5).map(e => (typeof e === 'string' ? e : `Linha ${e.linha}: ${e.erro}`)).join('\n');
         await uiAlert({
             title: `Importação de ${label} Concluída`,
             message: `Linhas lidas: ${res.total_lidas}\nCriados: ${res.criados}\nAtualizados: ${res.atualizados}\nIgnorados: ${res.ignorados}`,

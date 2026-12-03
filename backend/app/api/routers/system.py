@@ -10,6 +10,8 @@ Fluxo de atualização:
 from __future__ import annotations
 
 import datetime as dt
+import io
+import json
 import logging
 import os
 import re
@@ -1080,3 +1082,132 @@ def list_folders(path: str | None = None, _admin: User = Depends(require_admin_u
     except Exception as e:
         logger.error("Erro ao listar pastas: %s", e, exc_info=True)
         return {"error": str(e), "folders": []}
+
+
+@router.get("/system/diagnostics/export")
+def export_system_diagnostics_lgpd(
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin_user),
+):
+    """Exporta pacote ZIP de diagnóstico técnico para suporte com anonimização LGPD (sem .env, chaves, .pfx ou PII)."""
+    from app.core.lgpd import anonymize_payload_lgpd, anonymize_text_lgpd, mask_ip, mask_name
+    from app.core.security import audit_secret_configuration
+    from app.models import AuditLog, BackgroundTask, BatchImport, Client, Customer, Invoice, ServiceItem
+
+    db_dialect = engine.dialect.name
+    sched_status = SchedulerService.get_status()
+    sec_status = audit_secret_configuration()
+
+    env_summary = {
+        "exported_at": dt.datetime.now(dt.UTC).isoformat(),
+        "version": CURRENT_VERSION,
+        "deployment_mode": get_deployment_mode(db_dialect),
+        "database_dialect": db_dialect,
+        "security_keys_ok": bool(sec_status.get("ok")),
+        "security_strict_mode": bool(sec_status.get("strict_mode")),
+        "scheduler": {
+            "enabled": bool(sched_status.get("enabled")),
+            "is_leader": bool(sched_status.get("is_leader")),
+            "backend": sched_status.get("lock_backend"),
+        },
+        "counts": {
+            "clients": db.query(Client).count(),
+            "customers": db.query(Customer).count(),
+            "service_items": db.query(ServiceItem).count(),
+            "invoices": db.query(Invoice).count(),
+            "batch_imports": db.query(BatchImport).count(),
+            "audit_logs": db.query(AuditLog).count(),
+        },
+    }
+
+    audit_rows = db.query(AuditLog).order_by(AuditLog.created_at.desc(), AuditLog.id.desc()).limit(500).all()
+    audit_payload = []
+    for log in audit_rows:
+        parsed_details = None
+        if log.details_json:
+            try:
+                parsed_details = json.loads(log.details_json)
+            except Exception:
+                parsed_details = {"raw": log.details_json}
+        audit_payload.append(
+            {
+                "id": log.id,
+                "created_at": log.created_at.isoformat() if log.created_at else None,
+                "actor_username": mask_name(log.actor_username) if log.actor_username else None,
+                "actor_role": log.actor_role,
+                "action": log.action,
+                "entity_type": log.entity_type,
+                "entity_id": anonymize_text_lgpd(str(log.entity_id or "")),
+                "status": log.status,
+                "ip_address": mask_ip(log.ip_address) if log.ip_address else None,
+                "summary": anonymize_text_lgpd(log.summary or ""),
+                "details": anonymize_payload_lgpd(parsed_details),
+            }
+        )
+
+    task_rows = db.query(BackgroundTask).order_by(BackgroundTask.updated_at.desc()).limit(50).all()
+    tasks_payload = []
+    for t in task_rows:
+        parsed_res = None
+        if getattr(t, "result_json", None):
+            try:
+                parsed_res = json.loads(t.result_json)
+            except Exception:
+                parsed_res = {"raw": t.result_json}
+        tasks_payload.append(
+            {
+                "id": t.id,
+                "status": t.status,
+                "progress": t.progress,
+                "message": anonymize_text_lgpd(t.message or ""),
+                "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+                "result": anonymize_payload_lgpd(parsed_res),
+            }
+        )
+
+    log_file = get_data_dir() / "logs" / "nfse_manager.log"
+    if log_file.is_file():
+        try:
+            raw_lines = log_file.read_text(encoding="utf-8", errors="replace").splitlines()[-1000:]
+            sanitized_log = "\n".join(anonymize_text_lgpd(line) for line in raw_lines)
+        except Exception as exc:
+            sanitized_log = f"Não foi possível ler o arquivo de log: {exc}"
+    else:
+        sanitized_log = "Arquivo de log persistente ainda sem entradas."
+
+    readme_lgpd = (
+        "NFSe Manager Pro — Pacote de Diagnóstico para Suporte (Anonimizado LGPD)\n"
+        "=======================================================================\n"
+        "- Nenhum arquivo .env, senha, certificado .pfx, token JWT ou chave criptográfica foi incluído.\n"
+        "- CPF, CNPJ, e-mails, telefones, endereços IP e nomes de operadores/empresas foram mascarados.\n"
+        "- Conteúdo: environment_lgpd.json, audit_logs_lgpd.json, recent_tasks_lgpd.json e application_lgpd.log.\n"
+    )
+
+    zip_buf = io.BytesIO()
+    with zipfile.ZipFile(zip_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("README_LGPD.txt", readme_lgpd)
+        zf.writestr("environment_lgpd.json", json.dumps(env_summary, ensure_ascii=False, indent=2))
+        zf.writestr("audit_logs_lgpd.json", json.dumps(audit_payload, ensure_ascii=False, indent=2))
+        zf.writestr("recent_tasks_lgpd.json", json.dumps(tasks_payload, ensure_ascii=False, indent=2))
+        zf.writestr("application_lgpd.log", sanitized_log)
+    zip_buf.seek(0)
+
+    AuditService.record(
+        db,
+        action="system.diagnostics_export",
+        entity_type="system",
+        current_user=admin,
+        summary=f"Pacote de diagnóstico LGPD exportado ({len(audit_payload)} auditorias, {len(tasks_payload)} tarefas).",
+        details={"audit_count": len(audit_payload), "tasks_count": len(tasks_payload)},
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%d_%H%M%S")
+    return StreamingResponse(
+        zip_buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f"attachment; filename=nfse_diagnostico_lgpd_{stamp}.zip"},
+    )

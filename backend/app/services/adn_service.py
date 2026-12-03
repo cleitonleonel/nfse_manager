@@ -905,7 +905,7 @@ class AdnService:
         )
 
         try:
-            xml_preview = build_dps_xml(
+            xml_preview = cls._build_dps_xml_with_imovel(
                 prestador=prestador,
                 tomador=tomador,
                 intermediario=intermediario,
@@ -950,7 +950,7 @@ class AdnService:
 
         if (serie, numero) != (preview_serie, preview_num):
             try:
-                xml_bruto = build_dps_xml(
+                xml_bruto = cls._build_dps_xml_with_imovel(
                     prestador=prestador,
                     tomador=tomador,
                     intermediario=intermediario,
@@ -1376,7 +1376,7 @@ class AdnService:
         )
 
         try:
-            xml_dps = build_dps_xml(
+            xml_dps = cls._build_dps_xml_with_imovel(
                 prestador=prestador,
                 tomador=tomador,
                 intermediario=req.intermediario,
@@ -1879,6 +1879,24 @@ class AdnService:
                 if pdf_canc:
                     invoice_db.pdf_path = pdf_canc
             db.add(invoice_db)
+
+            # Sincroniza eventual item de BatchImport vinculado (mantém contadores coerentes)
+            from app.models import BatchImport, BatchImportItem
+            from app.services.batch_emission.validator import recompute_batch_counters
+
+            linked_items = db.query(BatchImportItem).filter(BatchImportItem.invoice_id == invoice_db.id).all()
+            touched_batches: set[str] = set()
+            for item in linked_items:
+                item.status = "CANCELLED"
+                item.last_error = f"Estornada via e101101: {invoice_db.motivo_cancelamento}"
+                db.add(item)
+                if item.batch_id:
+                    touched_batches.add(item.batch_id)
+            db.flush()
+            for bid in touched_batches:
+                batch_obj = db.query(BatchImport).filter(BatchImport.id == bid).first()
+                if batch_obj is not None:
+                    recompute_batch_counters(db, batch_obj)
             db.commit()
 
         return {
@@ -2858,11 +2876,15 @@ class AdnService:
 
                 tomador_doc = ""
                 tomador_nome = ""
+                dps_id_xml = None
+                dps_serie_xml = None
+                dps_num_xml = None
                 if root_xml is not None:
                     toma_el = _find_first_el(root_xml, "toma")
                     if toma_el is not None:
                         tomador_doc = clean_digits(_find_text(toma_el, "CNPJ") or _find_text(toma_el, "CPF") or "")
                         tomador_nome = _find_text(toma_el, "xNome") or ""
+                    dps_id_xml, dps_serie_xml, dps_num_xml = cls._extract_dps_info_from_xml(root_xml)
 
                 valor_nota = float(info_xml.get("valor") or 0.0)
                 if valor_nota == 0.0:
@@ -2893,6 +2915,9 @@ class AdnService:
                         xml_path=xml_saved_path,
                         pdf_path=pdf_saved,
                         ambiente=amb_nota,
+                        id_dps=dps_id_xml,
+                        serie_dps=dps_serie_xml,
+                        numero_dps=dps_num_xml,
                     )
                     db.add(nova)
                     db.flush()
@@ -2911,6 +2936,12 @@ class AdnService:
                         existing.tomador_documento = tomador_doc
                     if tomador_nome and not existing.tomador_nome:
                         existing.tomador_nome = tomador_nome
+                    if dps_id_xml and not existing.id_dps:
+                        existing.id_dps = dps_id_xml
+                    if dps_serie_xml and not existing.serie_dps:
+                        existing.serie_dps = dps_serie_xml
+                    if dps_num_xml is not None and existing.numero_dps is None:
+                        existing.numero_dps = dps_num_xml
                     db.add(existing)
                     db.flush()
                     atualizadas += 1
@@ -2947,4 +2978,584 @@ class AdnService:
             "novas_notas": novas_notas,
             "notas_atualizadas": atualizadas,
             "eventos_processados": eventos_processados,
+        }
+
+    # ==========================================================================
+    # M2 — Conferência/Recuperação de Lacunas DPS & Estorno em Lote (e101101)
+    # ==========================================================================
+
+    @classmethod
+    def _extract_dps_info_from_xml(cls, root_xml) -> Tuple[Optional[str], Optional[str], Optional[int]]:
+        """Extrai `(id_dps, serie_dps, numero_dps)` de `<infDPS>` dentro de um XML de NFS-e ou DPS."""
+        if root_xml is None:
+            return None, None, None
+        inf_dps = None
+        for el in root_xml.iter():
+            tag = str(el.tag).split("}")[-1] if isinstance(el.tag, str) else ""
+            if tag == "infDPS":
+                inf_dps = el
+                break
+        if inf_dps is None:
+            return None, None, None
+
+        id_dps = (inf_dps.attrib.get("Id") or inf_dps.attrib.get("id") or "").strip() or None
+        serie_dps = None
+        numero_dps = None
+        for child in inf_dps:
+            ctag = str(child.tag).split("}")[-1] if isinstance(child.tag, str) else ""
+            val = (child.text or "").strip()
+            if ctag == "serie" and val:
+                serie_dps = val
+            elif ctag == "nDPS" and val:
+                digits = clean_digits(val)
+                if digits:
+                    try:
+                        numero_dps = int(digits)
+                    except ValueError:
+                        numero_dps = None
+        return id_dps, serie_dps, numero_dps
+
+    @classmethod
+    def _montar_id_dps_esperado(cls, client_db: Client, serie: str, numero_dps: int) -> str:
+        """Monta o identificador oficial da DPS (45 caracteres): DPS + cMun(7) + tpInsc(1) + nInsc(14) + serie(5) + nDPS(15)."""
+        c_mun = clean_digits(client_db.codigo_municipio or "3201308").zfill(7)[:7]
+        doc = re.sub(r"[^0-9A-Za-z]", "", str(client_db.cnpj or "")).upper()
+        tp_insc = "1" if len(doc) == 11 else "2"
+        n_insc = doc.zfill(14)[:14]
+        serie_pad = clean_digits(serie or "900").zfill(5)[:5]
+        num_pad = str(int(numero_dps)).zfill(15)[:15]
+        return f"DPS{c_mun}{tp_insc}{n_insc}{serie_pad}{num_pad}"
+
+    @classmethod
+    async def conferir_numeracao_dps(cls, db: Session, req) -> Dict[str, Any]:
+        """Analisa a sequência de numeração DPS do cliente, detecta lacunas, consulta ADN (opcional) e recalibra contador."""
+        from app.core.config import resolve_storage_path
+        from app.core.security import parse_xml_safe
+
+        client_db = db.query(Client).filter(Client.id == req.client_id).first()
+        if not client_db:
+            raise HTTPException(status_code=404, detail=f"Cliente ID {req.client_id} não encontrado.")
+
+        serie = (req.serie or client_db.serie_dps_padrao or "900").strip()
+        ambiente = (req.ambiente or client_db.ambiente_padrao or "homologacao").strip().lower()
+        ultimo_atual = int(client_db.ultimo_numero_dps or 0)
+
+        # 1. Backfill retroativo de notas emitidas do cliente cujo XML existe em disco mas numero_dps está NULL
+        backfill_count = 0
+        candidatas_backfill = (
+            db.query(Invoice)
+            .filter(
+                Invoice.client_id == client_db.id,
+                Invoice.numero_dps.is_(None),
+                Invoice.xml_path.isnot(None),
+            )
+            .all()
+        )
+        for inv in candidatas_backfill:
+            try:
+                p = resolve_storage_path(inv.xml_path, kind="downloads")
+                if not p or not p.is_file():
+                    continue
+                root_xml = parse_xml_safe(p.read_bytes())
+                id_dps, serie_xml, num_xml = cls._extract_dps_info_from_xml(root_xml)
+                if num_xml is not None:
+                    inv.id_dps = inv.id_dps or id_dps
+                    inv.serie_dps = inv.serie_dps or serie_xml
+                    inv.numero_dps = num_xml
+                    db.add(inv)
+                    backfill_count += 1
+            except Exception:
+                continue
+        if backfill_count > 0:
+            db.commit()
+
+        # 2. Coleta todos os números de DPS ocupados na série e ambiente
+        notas_serie = (
+            db.query(Invoice)
+            .filter(
+                Invoice.client_id == client_db.id,
+                Invoice.numero_dps.isnot(None),
+                Invoice.serie_dps == serie,
+            )
+            .all()
+        )
+        ocupados_map: Dict[int, Invoice] = {}
+        for inv in notas_serie:
+            inv_amb = (inv.ambiente or "").strip().lower()
+            if inv_amb and inv_amb != ambiente:
+                continue
+            if inv.numero_dps is not None and int(inv.numero_dps) > 0:
+                ocupados_map[int(inv.numero_dps)] = inv
+
+        maior_ocupado = max(ocupados_map.keys()) if ocupados_map else 0
+        topo_faixa = max(ultimo_atual, maior_ocupado)
+        # Impõe janela máxima de varredura (anti-DoS / OOM se ultimo_numero_dps for muito alto)
+        max_scan_window = 5000
+        inicio_faixa = max(1, topo_faixa - max_scan_window + 1)
+        if ocupados_map:
+            menor_ocupado = min(ocupados_map.keys())
+            if topo_faixa - menor_ocupado + 1 <= max_scan_window:
+                inicio_faixa = min(inicio_faixa, max(1, menor_ocupado))
+        lacunas = [n for n in range(inicio_faixa, topo_faixa + 1) if n not in ocupados_map]
+
+        # 3. Consulta opcional ao ADN nas lacunas (100% fora de transação DB durante chamadas mTLS!)
+        consultas_executadas = 0
+        recuperadas_adn: List[Dict[str, Any]] = []
+        erros_adn: List[Dict[str, Any]] = []
+        if req.consultar_adn and lacunas:
+            _, _, signer, amb_resolvido = cls._resolver_prestador_e_certificado(
+                db=db,
+                client_id=client_db.id,
+                prestador_payload=None,
+                cert_b64=None,
+                cert_password=None,
+                ambiente_req=ambiente,
+            )
+            if signer is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Certificado Digital A1 (.pfx) não configurado para consultar lacunas no ADN.",
+                )
+            adn_client = AdnNfseClient(
+                ambiente=amb_resolvido,
+                cert_pem=signer.get_pem_certificate(),
+                key_pem=signer.get_pem_private_key(),
+            )
+            # Libera transação antes de qualquer chamada de rede mTLS e coleta tudo em memória
+            db.rollback()
+            encontradas_adn: List[Tuple[int, str, Dict[str, Any]]] = []
+
+            for num_lacuna in lacunas[: int(req.limite_consultas_adn)]:
+                id_dps_cand = cls._montar_id_dps_esperado(client_db, serie, num_lacuna)
+                consultas_executadas += 1
+                try:
+                    resp = await adn_client.consultar_dps(id_dps_cand)
+                except Exception as exc:
+                    erros_adn.append({"numero_dps": num_lacuna, "id_dps": id_dps_cand, "erro": str(exc)})
+                    continue
+
+                if resp.get("sucesso") and resp.get("chave_acesso"):
+                    encontradas_adn.append((num_lacuna, id_dps_cand, resp))
+
+            # Persiste em bloco após encerrar todas as chamadas de rede (sem manter lock aberto)
+            for num_lacuna, id_dps_cand, resp in encontradas_adn:
+                chave_rec = clean_digits(resp.get("chave_acesso") or "")
+                existing = db.query(Invoice).filter(Invoice.chave == chave_rec).first() if chave_rec else None
+                if not existing:
+                    nova = Invoice(
+                        client_id=client_db.id,
+                        numero=str(resp.get("numero_nfse") or num_lacuna),
+                        chave=chave_rec or None,
+                        status="gerada",
+                        tipo="emitidas",
+                        valor=0.0,
+                        data_emissao=datetime.datetime.now(datetime.UTC),
+                        ambiente=amb_resolvido,
+                        id_dps=id_dps_cand,
+                        serie_dps=serie,
+                        numero_dps=num_lacuna,
+                    )
+                    db.add(nova)
+                    db.flush()
+                    ocupados_map[num_lacuna] = nova
+                    recuperadas_adn.append(
+                        {
+                            "invoice_id": nova.id,
+                            "numero_dps": num_lacuna,
+                            "id_dps": id_dps_cand,
+                            "chave": chave_rec,
+                        }
+                    )
+                else:
+                    if not existing.id_dps:
+                        existing.id_dps = id_dps_cand
+                    if not existing.serie_dps:
+                        existing.serie_dps = serie
+                    if existing.numero_dps is None:
+                        existing.numero_dps = num_lacuna
+                    db.add(existing)
+                    db.flush()
+                    ocupados_map[num_lacuna] = existing
+                    recuperadas_adn.append(
+                        {
+                            "invoice_id": existing.id,
+                            "numero_dps": num_lacuna,
+                            "id_dps": id_dps_cand,
+                            "chave": chave_rec,
+                            "ja_existia": True,
+                        }
+                    )
+            if recuperadas_adn:
+                db.commit()
+
+            maior_ocupado = max(ocupados_map.keys()) if ocupados_map else 0
+            topo_faixa = max(ultimo_atual, maior_ocupado)
+            inicio_faixa = max(1, topo_faixa - max_scan_window + 1)
+            lacunas = [n for n in range(inicio_faixa, topo_faixa + 1) if n not in ocupados_map]
+
+        # 4. Recalibração segura do contador Client.ultimo_numero_dps (somente na série/ambiente padrão e com notas confirmadas)
+        contador_ajustado = False
+        aviso_contador: Optional[str] = None
+        ultimo_novo = ultimo_atual
+        if req.ajustar_contador:
+            serie_padrao = (client_db.serie_dps_padrao or "900").strip()
+            amb_padrao = (client_db.ambiente_padrao or "homologacao").strip().lower()
+            if serie != serie_padrao or ambiente != amb_padrao:
+                aviso_contador = (
+                    f"Contador não recalibrado: conferência executada para série '{serie}' ({ambiente}), "
+                    f"divergente da configuração padrão '{serie_padrao}' ({amb_padrao})."
+                )
+            elif maior_ocupado <= 0 and ultimo_atual > 0:
+                aviso_contador = (
+                    "Contador não zerado automaticamente pois nenhuma nota foi encontrada nesta série/ambiente."
+                )
+            else:
+                alvo_contador = maior_ocupado
+                if alvo_contador != ultimo_atual:
+                    dialect = db.bind.dialect.name if db.bind is not None else ""
+                    if dialect == "postgresql":
+                        locked = db.query(Client).filter(Client.id == client_db.id).with_for_update().first()
+                        if locked:
+                            locked.ultimo_numero_dps = alvo_contador
+                            db.add(locked)
+                            ultimo_novo = alvo_contador
+                            contador_ajustado = True
+                    else:
+                        db.execute(
+                            update(Client)
+                            .where(Client.id == client_db.id)
+                            .values(ultimo_numero_dps=alvo_contador)
+                        )
+                        ultimo_novo = alvo_contador
+                        contador_ajustado = True
+                    db.commit()
+
+        return {
+            "client_id": client_db.id,
+            "serie": serie,
+            "ambiente": ambiente,
+            "ultimo_numero_dps_atual": ultimo_atual,
+            "ultimo_numero_dps_novo": ultimo_novo,
+            "maior_numero_ocupado": maior_ocupado,
+            "proximo_numero_sugerido": max(ultimo_novo, maior_ocupado) + 1,
+            "total_notas_na_serie": len(ocupados_map),
+            "notas_backfill_xml": backfill_count,
+            "lacunas": lacunas[:200],
+            "total_lacunas": len(lacunas),
+            "consultas_adn_executadas": consultas_executadas,
+            "recuperadas_adn": recuperadas_adn,
+            "erros_adn": erros_adn,
+            "contador_ajustado": contador_ajustado,
+            "aviso_contador": aviso_contador,
+        }
+
+    @classmethod
+    async def cancelar_nfse_lote(
+        cls,
+        db: Session,
+        req,
+        invoices: List[Invoice],
+    ) -> Dict[str, Any]:
+        """Estorna (cancela via e101101) uma lista de notas autorizadas reutilizando `AdnService.cancelar_nfse` (SSoT)."""
+        canceladas = 0
+        ignoradas = 0
+        erros = 0
+        detalhes: List[Dict[str, Any]] = []
+
+        for inv in invoices:
+            tipo_atual = (inv.tipo or "").strip().lower()
+            if tipo_atual in {"recebida", "recebidas"}:
+                ignoradas += 1
+                detalhes.append(
+                    {
+                        "invoice_id": inv.id,
+                        "numero": inv.numero,
+                        "chave": inv.chave,
+                        "status": "ignorada",
+                        "mensagem": "Notas recebidas (emitidas por terceiros) não podem ser canceladas via e101101.",
+                    }
+                )
+                continue
+            status_atual = (inv.status or "").strip().lower()
+            if status_atual in {"cancelada", "substituida"}:
+                ignoradas += 1
+                detalhes.append(
+                    {
+                        "invoice_id": inv.id,
+                        "numero": inv.numero,
+                        "chave": inv.chave,
+                        "status": "ignorada",
+                        "mensagem": f"Nota já está com status '{inv.status}'.",
+                    }
+                )
+                continue
+            chave_limpa = clean_digits(inv.chave or "")
+            if not chave_limpa:
+                ignoradas += 1
+                detalhes.append(
+                    {
+                        "invoice_id": inv.id,
+                        "numero": inv.numero,
+                        "chave": inv.chave,
+                        "status": "ignorada",
+                        "mensagem": "Nota não possui chave de acesso NFS-e autorizada para cancelamento.",
+                    }
+                )
+                continue
+
+            sub_req = CancelarNfseRequest(
+                client_id=inv.client_id,
+                invoice_id=inv.id,
+                ambiente=(req.ambiente or inv.ambiente or "homologacao"),
+                chave_nfse=chave_limpa,
+                motivo_codigo=req.motivo_codigo,
+                motivo_descricao=req.motivo_descricao,
+                transmitir=req.transmitir,
+            )
+            try:
+                res = await cls.cancelar_nfse(db=db, req=sub_req)
+                ok = bool(not req.transmitir or (res.get("retorno_adn") or {}).get("sucesso"))
+                if ok:
+                    canceladas += 1
+                    detalhes.append(
+                        {
+                            "invoice_id": inv.id,
+                            "numero": inv.numero,
+                            "chave": chave_limpa,
+                            "status": "cancelada",
+                            "mensagem": (res.get("retorno_adn") or {}).get("mensagem") or "Cancelamento concluído.",
+                        }
+                    )
+                else:
+                    erros += 1
+                    detalhes.append(
+                        {
+                            "invoice_id": inv.id,
+                            "numero": inv.numero,
+                            "chave": chave_limpa,
+                            "status": "erro",
+                            "mensagem": (res.get("retorno_adn") or {}).get("mensagem")
+                            or "Rejeição no ADN ao cancelar nota.",
+                        }
+                    )
+            except HTTPException as exc:
+                erros += 1
+                detalhes.append(
+                    {
+                        "invoice_id": inv.id,
+                        "numero": inv.numero,
+                        "chave": chave_limpa,
+                        "status": "erro",
+                        "mensagem": str(exc.detail),
+                    }
+                )
+            except Exception as exc:
+                erros += 1
+                detalhes.append(
+                    {
+                        "invoice_id": inv.id,
+                        "numero": inv.numero,
+                        "chave": chave_limpa,
+                        "status": "erro",
+                        "mensagem": str(exc),
+                    }
+                )
+
+        return {
+            "total": len(invoices),
+            "canceladas": canceladas,
+            "ignoradas": ignoradas,
+            "erros": erros,
+            "detalhes": detalhes,
+        }
+
+    # ==========================================================================
+    # M4 — Locação de Imóveis (LC 214/2025): <imovel> XSD v1.01 + Redutor Social
+    # ==========================================================================
+
+    @classmethod
+    def _inject_imovel_xml_if_needed(cls, xml_dps: str, servico: Optional[Dict[str, Any]]) -> str:
+        """Insere `<imovel>` (`TCRTCInfoImovel`) em `<IBSCBS>` antes de `<valores>` conforme `tiposComplexos_v1.01.xsd`."""
+        if not xml_dps or not isinstance(servico, dict):
+            return xml_dps
+        imovel = servico.get("imovel")
+        if not isinstance(imovel, dict) or not imovel:
+            return xml_dps
+
+        from lxml import etree as lxml_etree
+        from app.core.security import parse_xml_safe
+
+        insc_imob = str(imovel.get("inscImobFisc") or imovel.get("insc_imob_fisc") or "").strip()[:30]
+        c_cib = re.sub(r"[^0-9A-Za-z]", "", str(imovel.get("cCIB") or imovel.get("c_cib") or imovel.get("cib") or "")).upper()
+        end_dict = imovel.get("end") if isinstance(imovel.get("end"), dict) else imovel
+        cep = clean_digits(str(end_dict.get("CEP") or end_dict.get("cep") or ""))[:8]
+        x_lgr = str(end_dict.get("xLgr") or end_dict.get("logradouro") or "").strip()[:255]
+        nro = str(end_dict.get("nro") or end_dict.get("numero") or "").strip()[:60]
+        x_cpl = str(end_dict.get("xCpl") or end_dict.get("complemento") or "").strip()[:156]
+        x_bairro = str(end_dict.get("xBairro") or end_dict.get("bairro") or "").strip()[:60]
+
+        has_cib = len(c_cib) == 8
+        has_end = bool(len(cep) == 8 and x_lgr and nro and x_bairro)
+        if not has_cib and not has_end:
+            return xml_dps
+
+        root = parse_xml_safe(xml_dps.encode("utf-8"))
+        ibscbs_el = None
+        for el in root.iter():
+            tag_local = str(el.tag).split("}")[-1] if isinstance(el.tag, str) else ""
+            if tag_local == "IBSCBS":
+                ibscbs_el = el
+                break
+        if ibscbs_el is None:
+            return xml_dps
+
+        # Não duplica se já houver <imovel> serializado pelo pynfse
+        for child in ibscbs_el:
+            if isinstance(child.tag, str) and child.tag.split("}")[-1] == "imovel":
+                return xml_dps
+
+        ns = ""
+        if isinstance(ibscbs_el.tag, str) and ibscbs_el.tag.startswith("{"):
+            ns = ibscbs_el.tag.split("}")[0] + "}"
+
+        imovel_el = lxml_etree.Element(f"{ns}imovel")
+        if insc_imob:
+            insc_el = lxml_etree.SubElement(imovel_el, f"{ns}inscImobFisc")
+            insc_el.text = insc_imob
+
+        if has_cib:
+            cib_el = lxml_etree.SubElement(imovel_el, f"{ns}cCIB")
+            cib_el.text = c_cib
+        else:
+            end_el = lxml_etree.SubElement(imovel_el, f"{ns}end")
+            cep_el = lxml_etree.SubElement(end_el, f"{ns}CEP")
+            cep_el.text = cep
+            lgr_el = lxml_etree.SubElement(end_el, f"{ns}xLgr")
+            lgr_el.text = x_lgr
+            nro_el = lxml_etree.SubElement(end_el, f"{ns}nro")
+            nro_el.text = nro
+            if x_cpl:
+                cpl_el = lxml_etree.SubElement(end_el, f"{ns}xCpl")
+                cpl_el.text = x_cpl
+            bai_el = lxml_etree.SubElement(end_el, f"{ns}xBairro")
+            bai_el.text = x_bairro
+
+        # Insere imediatamente antes de <valores> (posição exigida por TCRTCInfoIBSCBS)
+        insert_idx = len(ibscbs_el)
+        for idx, child in enumerate(ibscbs_el):
+            if isinstance(child.tag, str) and child.tag.split("}")[-1] == "valores":
+                insert_idx = idx
+                break
+        ibscbs_el.insert(insert_idx, imovel_el)
+
+        xml_decl = '<?xml version="1.0" encoding="UTF-8"?>\n' if xml_dps.lstrip().startswith("<?xml") else ""
+        return xml_decl + lxml_etree.tostring(root, encoding="unicode")
+
+    @classmethod
+    def _build_dps_xml_with_imovel(cls, **kwargs) -> str:
+        """Wrapper SSoT sobre `build_dps_xml` garantindo serialização de `<imovel>` quando presente no serviço."""
+        xml_out = build_dps_xml(**kwargs)
+        if kwargs.get("incluir_ibscbs", True):
+            xml_out = cls._inject_imovel_xml_if_needed(xml_out, kwargs.get("servico"))
+        return xml_out
+
+    @classmethod
+    def calcular_locacao_imovel(cls, req) -> Dict[str, Any]:
+        """Calcula base de cálculo, redutor social (LC 214/2025 Art. 260), IBS/CBS (cClassTrib 200027 — 70% redução) e vencimento mensal."""
+        import calendar
+
+        tipo = (req.tipo_locacao or "residencial").strip().lower()
+        if tipo not in {"residencial", "comercial"}:
+            raise HTTPException(status_code=400, detail="tipo_locacao deve ser 'residencial' ou 'comercial'.")
+
+        valor_aluguel = round(float(req.valor_aluguel or 0.0), 2)
+        qtd = max(1, int(req.quantidade_imoveis or 1))
+        if tipo == "residencial":
+            redutor_unit = 600.0 if req.redutor_social_mensal is None else max(0.0, float(req.redutor_social_mensal))
+            redutor_total_teorico = round(redutor_unit * qtd, 2)
+        else:
+            redutor_unit = 0.0
+            redutor_total_teorico = 0.0
+
+        redutor_aplicado = round(min(valor_aluguel, redutor_total_teorico), 2)
+        base_tributavel = round(max(0.0, valor_aluguel - redutor_aplicado), 2)
+
+        # Data de competência e vencimento mensal automático (ajustado para meses curtos)
+        if req.data_competencia:
+            try:
+                ref_date = datetime.date.fromisoformat(str(req.data_competencia)[:10])
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail="data_competencia deve estar no formato AAAA-MM-DD.") from exc
+        else:
+            ref_date = datetime.date.today()
+
+        ultimo_dia_mes = calendar.monthrange(ref_date.year, ref_date.month)[1]
+        dia_efetivo = min(int(req.dia_vencimento or 10), ultimo_dia_mes)
+        data_vencimento = datetime.date(ref_date.year, ref_date.month, dia_efetivo)
+
+        # Delega cálculo IBS/CBS ao motor oficial pynfse.adn via `AdnService.calcular_tributos` (SSoT)
+        if base_tributavel > 0:
+            tax_req = TaxCalculationRequest(
+                valor_servicos=base_tributavel,
+                aliquota_iss=0.0,
+                iss_retido=False,
+                cClassTrib="200027",
+                cIndOp="020101",
+                aliquota_ibs_uf=req.aliquota_ibs_uf,
+                aliquota_ibs_mun=req.aliquota_ibs_mun,
+                aliquota_cbs=req.aliquota_cbs,
+                ano_competencia=ref_date.year,
+                data_competencia=ref_date.isoformat(),
+            )
+            calc_ibscbs = cls.calcular_tributos(tax_req)
+        else:
+            calc_ibscbs = {
+                "valor_servicos": 0.0,
+                "base_calculo_ibscbs": 0.0,
+                "valor_ibs_uf": 0.0,
+                "valor_ibs_mun": 0.0,
+                "valor_ibs_total": 0.0,
+                "valor_cbs": 0.0,
+                "total_tributos_ibscbs": 0.0,
+                "valor_liquido": valor_aluguel,
+                "observacao": "Base IBS/CBS zerada integralmente pelo Redutor Social (LC 214/2025 Art. 260).",
+            }
+
+        competencia_br = f"{ref_date.month:02d}/{ref_date.year}"
+        venc_br = data_vencimento.strftime("%d/%m/%Y")
+        partes_desc = [
+            f"Locação de imóvel {tipo} referente à competência {competencia_br} (vencimento em {venc_br}).",
+        ]
+        if req.c_cib:
+            partes_desc.append(f"CIB: {str(req.c_cib).strip().upper()}.")
+        if req.insc_imob_fisc:
+            partes_desc.append(f"Inscrição Imobiliária: {str(req.insc_imob_fisc).strip()}.")
+        if req.endereco_resumo:
+            partes_desc.append(f"Imóvel: {str(req.endereco_resumo).strip()}.")
+        if redutor_aplicado > 0:
+            partes_desc.append(
+                f"Redutor Social LC 214/2025 (Art. 260): R$ {redutor_aplicado:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+                + " aplicado sobre a base IBS/CBS."
+            )
+
+        return {
+            "tipo_locacao": tipo,
+            "valor_aluguel": valor_aluguel,
+            "quantidade_imoveis": qtd,
+            "redutor_social_unitario": redutor_unit,
+            "redutor_social_aplicado": redutor_aplicado,
+            "base_tributavel_ibscbs": base_tributavel,
+            "classificacao_sugerida": {
+                "cst_ibscbs": "200",
+                "c_class_trib": "200027",
+                "c_ind_op": "020101",
+                "reducao_ibscbs_pct": 70.0,
+                "imovel_obrigatorio": True,
+            },
+            "data_competencia": ref_date.isoformat(),
+            "dia_vencimento": int(req.dia_vencimento or 10),
+            "data_vencimento": data_vencimento.isoformat(),
+            "data_vencimento_br": venc_br,
+            "descricao_sugerida": " ".join(partes_desc),
+            "tributacao": calc_ibscbs,
         }

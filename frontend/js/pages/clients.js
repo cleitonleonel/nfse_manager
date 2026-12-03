@@ -162,6 +162,12 @@ export function editClient(id) {
     if (assuntoTplEl) assuntoTplEl.value = c.email_assunto_template || '';
     const corpoTplEl = document.getElementById('c-email-corpo-tpl');
     if (corpoTplEl) corpoTplEl.value = c.email_corpo_template || '';
+    const serieDpsEl = document.getElementById('c-serie-dps');
+    if (serieDpsEl) serieDpsEl.value = c.serie_dps_padrao || '900';
+    const ultimoDpsEl = document.getElementById('c-ultimo-dps');
+    if (ultimoDpsEl) ultimoDpsEl.value = String(c.ultimo_numero_dps ?? 0);
+    const dpsAuditBox = document.getElementById('c-dps-audit-result');
+    if (dpsAuditBox) { dpsAuditBox.style.display = 'none'; dpsAuditBox.textContent = ''; }
     const smtpBadge = document.getElementById('c-smtp-status-badge');
     if (smtpBadge) {
         smtpBadge.style.display = c.smtp_configurado ? 'inline-flex' : 'none';
@@ -212,6 +218,12 @@ export async function saveClient() {
         formData.append('enviar_email_automatico', autoEmail ? '1' : '0');
         formData.append('email_assunto_template', document.getElementById('c-email-assunto-tpl')?.value || '');
         formData.append('email_corpo_template', document.getElementById('c-email-corpo-tpl')?.value || '');
+        const serieDps = (document.getElementById('c-serie-dps')?.value || '').trim();
+        if (serieDps) formData.append('serie_dps_padrao', serieDps);
+        const ultimoDps = document.getElementById('c-ultimo-dps')?.value;
+        if (ultimoDps !== '' && ultimoDps !== undefined) {
+            formData.append('ultimo_numero_dps', String(Math.max(0, parseInt(ultimoDps, 10) || 0)));
+        }
     };
     
     try {
@@ -510,5 +522,71 @@ export async function usarSmtpPadrao() {
         }
     } catch (e) {
         await uiAlert({ title: 'Erro ao carregar SMTP padrão', message: e.message, variant: 'error' });
+    }
+}
+
+export async function conferirDpsClient(consultarAdn = false, ajustarContador = false) {
+    const modalEl = document.getElementById('modal-client');
+    const editId = modalEl?.dataset?.editId;
+    if (!editId) {
+        await uiAlert({
+            title: 'Salve a empresa primeiro',
+            message: 'A conferência de numeração DPS só pode ser executada em empresas já cadastradas.',
+            variant: 'info',
+        });
+        return;
+    }
+    const serie = (document.getElementById('c-serie-dps')?.value || '900').trim() || '900';
+    const box = document.getElementById('c-dps-audit-result');
+    if (box) {
+        box.style.display = 'block';
+        box.textContent = consultarAdn
+            ? 'Consultando lacunas na sequência DPS e no ADN Nacional...'
+            : 'Analisando sequência de numeração DPS...';
+    }
+    try {
+        const res = await api('/adn/dps/conferir', 'POST', {
+            client_id: parseInt(editId, 10),
+            serie,
+            consultar_adn: Boolean(consultarAdn),
+            ajustar_contador: Boolean(ajustarContador),
+        });
+        const ultimoEl = document.getElementById('c-ultimo-dps');
+        if (ultimoEl && res.contador_ajustado) {
+            ultimoEl.value = String(res.ultimo_numero_dps_novo ?? 0);
+        }
+        if (box) {
+            const lacStr = (res.lacunas || []).length > 0
+                ? `Lacunas livres (${res.total_lacunas}): ${(res.lacunas || []).slice(0, 20).join(', ')}${res.total_lacunas > 20 ? '...' : ''}`
+                : 'Nenhuma lacuna na sequência!';
+            const parts = [
+                `Série ${res.serie} (${res.ambiente}) — Notas na série: ${res.total_notas_na_serie}`,
+                `Maior ocupado: #${res.maior_numero_ocupado} · Próximo sugerido: #${res.proximo_numero_sugerido}`,
+                lacStr,
+            ];
+            if (res.notas_backfill_xml > 0) parts.push(`XMLs sincronizados retroativamente: ${res.notas_backfill_xml}`);
+            if (res.consultas_adn_executadas > 0) {
+                parts.push(`ADN consultado: ${res.consultas_adn_executadas} lacuna(s), ${(res.recuperadas_adn || []).length} nota(s) recuperada(s).`);
+            }
+            if (res.contador_ajustado) {
+                parts.push(`Contador recalibrado para #${res.ultimo_numero_dps_novo}.`);
+            }
+            box.style.display = 'block';
+            box.textContent = parts.join(' | ');
+        }
+        completeTaskToast(
+            'Conferência DPS Concluída',
+            `${res.total_lacunas} lacuna(s) encontrada(s). Próximo sugerido: #${res.proximo_numero_sugerido}.`,
+            4000
+        );
+        if (res.contador_ajustado) {
+            await loadClients();
+        }
+    } catch (e) {
+        if (box) {
+            box.style.display = 'block';
+            box.textContent = `Erro na conferência DPS: ${e.message}`;
+        }
+        await uiAlert({ title: 'Erro ao conferir numeração DPS', message: e.message, variant: 'error' });
     }
 }

@@ -80,6 +80,15 @@
             <input type="text" class="form-input" id="em-tomador-ibge" placeholder="3201308" value="3201308">
           </div>
         </div>
+
+        <!-- Linha 4: Grupo de Tomadores -->
+        <div class="form-row-3col" style="margin-top:10px;">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="em-tomador-grupo">Grupo do Tomador (Opcional)</label>
+            <input type="text" class="form-input" id="em-tomador-grupo" list="em-customer-groups-list" maxlength="80" placeholder="Ex.: Mensalistas, VIP, Locatários">
+            <datalist id="em-customer-groups-list"></datalist>
+          </div>
+        </div>
       </div>
 
       <!-- CARD 2: SERVIÇO & CLASSIFICAÇÃO FISCAL -->
@@ -188,6 +197,65 @@
           </div>
         </div>
         <div id="em-tax-compat-alert" style="display:none; margin-top:10px; margin-bottom:10px; padding:10px 12px; border-radius:8px; font-size:12px; border:1px solid var(--border);"></div>
+
+        <!-- Fluxo de Locação de Imóveis / Bem Imóvel (LC 214/2025 — XSD <imovel>) -->
+        <div style="margin-top:8px; margin-bottom:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <label class="form-check-inline" style="min-height:unset; padding:0; font-weight:600; color:var(--text2);">
+              <input type="checkbox" id="em-imovel-enabled" onchange="App.toggleImovelMode()">
+              <span>Operação com Bem Imóvel / Locação de Imóvel (LC 214/2025 — grupo &lt;imovel&gt;)</span>
+            </label>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.applyLocacaoImovelPreset()" title="Aplica cClassTrib 200027 (redução 70%), cIndOp 020101, redutor social residencial e vencimento mensal automático">Aplicar Padrão Locação (200027 / 020101)</button>
+          </div>
+          <div id="em-imovel-section" style="display:none; margin-top:10px; padding:14px; border-radius:10px; background:var(--bg3); border:1px solid var(--border2);">
+            <div class="form-row-3col" style="margin-bottom:10px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-locacao-tipo">Tipo de Locação (LC 214/2025)</label>
+                <select class="form-input" id="em-locacao-tipo" onchange="App.applyLocacaoImovelPreset(false)">
+                  <option value="residencial">Residencial (Redutor Social R$ 600/mês)</option>
+                  <option value="comercial">Comercial (Redução 70% — sem redutor social)</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-locacao-dia-venc">Dia de Vencimento Mensal</label>
+                <input type="number" min="1" max="31" class="form-input" id="em-locacao-dia-venc" value="10" onchange="App.applyLocacaoImovelPreset(false)">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-imovel-insc">Inscrição Imobiliária / IPTU (Opcional)</label>
+                <input type="text" maxlength="30" class="form-input" id="em-imovel-insc" placeholder="Ex.: 01.02.034.0001">
+              </div>
+            </div>
+            <div class="form-row-3col" style="margin-bottom:10px;">
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-imovel-cib">Código CIB (8 chars — dispensa endereço)</label>
+                <input type="text" maxlength="8" class="form-input" id="em-imovel-cib" placeholder="Ex.: 12345678" oninput="App.recalculateEmissionPreview()">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-imovel-cep">CEP do Imóvel (se sem CIB)</label>
+                <input type="text" maxlength="9" class="form-input" id="em-imovel-cep" placeholder="29140-000" oninput="App.recalculateEmissionPreview()">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-imovel-lgr">Logradouro do Imóvel</label>
+                <input type="text" class="form-input" id="em-imovel-lgr" placeholder="Av. Beira Mar" oninput="App.recalculateEmissionPreview()">
+              </div>
+            </div>
+            <div class="form-row-3col">
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-imovel-nro">Número</label>
+                <input type="text" class="form-input" id="em-imovel-nro" placeholder="100" oninput="App.recalculateEmissionPreview()">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-imovel-cpl">Complemento (Opcional)</label>
+                <input type="text" class="form-input" id="em-imovel-cpl" placeholder="Apto 302">
+              </div>
+              <div class="form-group" style="margin-bottom:0;">
+                <label class="form-label" for="em-imovel-bairro">Bairro do Imóvel</label>
+                <input type="text" class="form-input" id="em-imovel-bairro" placeholder="Centro" oninput="App.recalculateEmissionPreview()">
+              </div>
+            </div>
+            <div id="em-locacao-summary" style="display:none; margin-top:10px; padding:8px 10px; border-radius:8px; background:var(--bg2); border:1px solid var(--border); font-size:12px; color:var(--text2);"></div>
+          </div>
+        </div>
 
         <!-- Linha C: Discriminação do Serviço -->
         <div class="form-group" style="margin-bottom:12px;">
@@ -371,6 +439,7 @@
             <button type="button" class="btn btn-primary btn-sm" onclick="App.processActiveBatch()">Confirmar e Emitir</button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="App.retryActiveBatch()">Consultar Unknown / Reenviar</button>
             <button type="button" class="btn btn-secondary btn-sm" onclick="App.cancelActiveBatch()">Cancelar Pendentes</button>
+            <button type="button" class="btn btn-secondary btn-sm btn-danger-outline" onclick="App.estornarNotasActiveBatch()" title="Envia evento fiscal de cancelamento (e101101) para todas as notas autorizadas deste lote">Estornar Notas do Lote</button>
           </div>
         </div>
 
@@ -492,7 +561,7 @@
           </div>
         </div>
 
-        <div class="form-row-financeiro-checks" style="margin-bottom:16px;">
+        <div class="form-row-financeiro-checks" style="margin-bottom:12px;">
           <label class="form-check-inline" style="min-height:unset; padding:0;">
             <input type="checkbox" id="lote-transmitir" checked>
             <span>Transmitir imediatamente ao ADN / Sefin Nacional</span>
@@ -503,13 +572,21 @@
           </label>
         </div>
 
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+          <select class="form-input form-input-sm" id="lote-group-filter" onchange="App.filterLoteCustomersByGroup()" style="max-width:260px;">
+            <option value="">Todos os Grupos</option>
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.selectVisibleLoteCustomers()" title="Marcar todos os tomadores exibidos pelo filtro de grupo">Selecionar Visíveis</button>
+        </div>
+
         <div class="tbl-container">
           <table class="tbl">
             <thead>
               <tr>
                 <th style="width:40px;"><input type="checkbox" id="lote-check-all" onchange="App.toggleAllLoteCustomers(this)" title="Selecionar todos"></th>
-                <th>CNPJ</th>
+                <th>CNPJ / CPF</th>
                 <th>Razão Social</th>
+                <th>Grupo</th>
                 <th>E-mail</th>
                 <th>Valor Customizado (R$)</th>
               </tr>
@@ -559,14 +636,56 @@
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
         <h3 style="font-size:15px; font-weight:700; margin:0;">Tomadores Recorrentes Cadastrados</h3>
         <div class="batch-toolbar-group">
-          <button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadImportTemplate('customers', 'xlsx')" title="Baixar modelo Excel">Modelo XLSX</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadImportTemplate('customers', 'xlsx')" title="Baixar modelo Excel com aba de instruções">Modelo XLSX</button>
           <button type="button" class="btn btn-secondary btn-sm" onclick="App.downloadImportTemplate('customers', 'csv')" title="Baixar modelo CSV">Modelo CSV</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.exportCustomersSpreadsheet('xlsx')" title="Exportar tomadores filtrados em Excel">Exportar XLSX</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.exportCustomersSpreadsheet('csv')" title="Exportar tomadores filtrados em CSV">Exportar CSV</button>
           <input type="file" id="import-customers-file" accept=".csv,.xlsx,.xlsm" style="display:none;" onchange="App.handleImportSpreadsheet('customers', this)">
           <button type="button" class="btn btn-primary btn-sm" onclick="document.getElementById('import-customers-file').click()">Importar Planilha</button>
         </div>
       </div>
-      <div class="cadastros-toolbar">
-        <span class="batch-selection-info" id="cust-selected-count">0 selecionado(s)</span>
+
+      <!-- Painel de Prévia de Importação de Tomadores (Dry-Run antes de gravar) -->
+      <div id="customer-import-preview-box" style="display:none; margin-bottom:14px; padding:14px; border-radius:10px; background:var(--bg3); border:1px solid var(--border2);">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+          <div>
+            <div style="font-weight:700; font-size:13.5px;" id="cust-preview-title">Prévia de Importação de Tomadores</div>
+            <div style="font-size:12px; color:var(--text3); margin-top:2px;" id="cust-preview-summary"></div>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <label style="display:inline-flex; align-items:center; gap:5px; font-size:12px; color:var(--text2); cursor:pointer;">
+              <input type="checkbox" id="cust-preview-update-existing" checked onchange="App.refreshCustomerImportPreview()">
+              Atualizar existentes
+            </label>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.cancelCustomerImportPreview()">Cancelar</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-confirm-customer-import" onclick="App.confirmCustomerImport()">Confirmar Importação</button>
+          </div>
+        </div>
+        <div class="tbl-container" style="max-height:240px; overflow:auto;">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th style="width:58px;">Linha</th>
+                <th>Status</th>
+                <th>Documento</th>
+                <th>Razão Social</th>
+                <th>Grupo</th>
+                <th>Validação / Avisos</th>
+              </tr>
+            </thead>
+            <tbody id="cust-preview-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="cadastros-toolbar" style="flex-wrap:wrap; gap:8px;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1 1 280px;">
+          <input type="text" class="form-input form-input-sm" id="cust-search-input" placeholder="Filtrar por nome, CPF/CNPJ ou grupo..." oninput="App.renderSavedRegistriesTables()" style="max-width:240px;">
+          <select class="form-input form-input-sm" id="cust-group-filter" onchange="App.renderSavedRegistriesTables()" style="max-width:200px;">
+            <option value="">Todos os Grupos</option>
+          </select>
+          <span class="batch-selection-info" id="cust-selected-count">0 selecionado(s)</span>
+        </div>
         <div class="batch-toolbar-group">
           <button type="button" class="btn btn-secondary btn-sm btn-danger-outline" onclick="App.deleteSelectedSavedCustomers()">Excluir Selecionados</button>
           <button type="button" class="btn btn-secondary btn-sm btn-danger-outline" onclick="App.deleteAllSavedCustomers()">Excluir Todos</button>
@@ -579,6 +698,7 @@
               <th style="width:36px;"><input type="checkbox" id="cust-check-all" onchange="App.toggleAllSavedCustomers(this)" title="Selecionar todos"></th>
               <th>CNPJ / CPF</th>
               <th>Razão Social</th>
+              <th>Grupo</th>
               <th>Município IBGE</th>
               <th>Ações</th>
             </tr>

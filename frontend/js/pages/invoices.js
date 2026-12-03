@@ -593,6 +593,57 @@ export async function cancelInvoicePrompt(invoiceId, chaveNfse) {
     }
 }
 
+export async function cancelSelectedInvoicesBatch() {
+    const selected = Array.from(document.querySelectorAll('.row-check:checked'));
+    const invoiceIds = selected.map(chk => parseInt(chk.value, 10)).filter(n => !Number.isNaN(n));
+    if (invoiceIds.length === 0) {
+        await uiAlert({
+            title: 'Nenhuma nota selecionada',
+            message: 'Marque uma ou mais notas emitidas/autorizadas na tabela para estornar em lote.',
+            variant: 'warning',
+        });
+        return;
+    }
+
+    const motivo = await uiPrompt({
+        title: `Cancelar ${invoiceIds.length} NFS-e(s) no ADN`,
+        subtitle: 'Envia o evento fiscal e101101 de cancelamento para cada nota selecionada.',
+        label: 'Justificativa do cancelamento em lote (mín. 15 caracteres)',
+        type: 'textarea',
+        defaultValue: 'Cancelamento em lote efetuado devido a erro na emissão dos documentos.',
+        minLength: 15,
+        confirmText: `Confirmar Cancelamento (${invoiceIds.length})`,
+        cancelText: 'Voltar',
+        variant: 'danger',
+        icon: 'warning',
+    });
+    if (!motivo || motivo.trim().length < 15) return;
+
+    try {
+        showTaskToast('Estornando Selecionadas', `Processando cancelamento de ${invoiceIds.length} nota(s)...`, { autoProgress: true });
+        const res = await api('/adn/nfse/cancelar-lote', 'POST', {
+            invoice_ids: invoiceIds,
+            motivo_codigo: 1,
+            motivo_descricao: motivo.trim(),
+            transmitir: true,
+        });
+        completeTaskToast(
+            'Cancelamento em Lote Concluído',
+            `Canceladas: ${res.canceladas} | Ignoradas: ${res.ignoradas} | Erros: ${res.erros}`,
+            5000
+        );
+        await loadInvoices();
+        await uiAlert({
+            title: 'Resultado do Cancelamento em Lote',
+            message: `Total selecionado: ${res.total}\nCanceladas: ${res.canceladas}\nIgnoradas: ${res.ignoradas}\nErros: ${res.erros}`,
+            variant: res.erros > 0 ? 'warning' : 'success',
+        });
+    } catch (e) {
+        failTaskToast('Erro no Cancelamento em Lote', e.message);
+        await uiAlert({ title: 'Erro ao cancelar notas selecionadas', message: e.message, variant: 'error' });
+    }
+}
+
 export async function enrichFromXml() {
     const btn = document.getElementById('btn-enrich');
     if (btn) {

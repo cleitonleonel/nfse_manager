@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.api.permissions import (
@@ -16,11 +17,14 @@ from app.api.permissions import (
 )
 from app.api.routers.auth import get_current_user
 from app.core.spreadsheets import (
+    build_export_response as _build_export_response,
     build_template_response as _build_template_response,
     clean_doc as _clean_doc,
     parse_bool as _parse_bool,
     parse_float as _parse_float,
     parse_spreadsheet_rows as _parse_spreadsheet_rows,
+    parse_spreadsheet_with_meta as _parse_spreadsheet_with_meta,
+    validate_cpf_cnpj as _validate_cpf_cnpj,
 )
 from app.database import get_db
 from app.models import Customer, ServiceItem, User
@@ -70,14 +74,46 @@ async def lookup_cep(cep: str):
 # ==============================================================================
 
 
-@router.get("/customers", response_model=List[CustomerResponse])
-def list_customers(
-    client_id: Optional[int] = Query(None, description="ID do Prestador (retorna os vinculados e os globais)"),
-    q: Optional[str] = Query(None, description="Busca por documento ou razão social"),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+_VALID_UFS = {
+    "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
+    "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC",
+    "SP", "SE", "TO", "EX",
+}
+_EMAIL_SIMPLE_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_CUSTOMER_SPREADSHEET_HEADERS = [
+    "documento",
+    "razao_social",
+    "grupo",
+    "email",
+    "telefone",
+    "cep",
+    "logradouro",
+    "numero",
+    "complemento",
+    "bairro",
+    "codigo_municipio",
+    "uf",
+    "inscricao_municipal",
+]
+_CUSTOMER_TEXT_COLUMNS = [1, 5, 6, 11, 13]
+
+
+def _normalize_group(val: Optional[str]) -> Optional[str]:
+    """Normaliza nome de grupo de tomadores (remove espaços extras e limita a 80 caracteres)."""
+    cleaned = re.sub(r"\s+", " ", str(val or "")).strip()
+    if not cleaned:
+        return None
+    return cleaned[:80]
+
+
+def _filter_customers_query(
+    db: Session,
+    current_user: User,
+    *,
+    client_id: Optional[int] = None,
+    q: Optional[str] = None,
+    grupo: Optional[str] = None,
 ):
-    """Lista os tomadores recorrentes cadastrados."""
     query = filter_query_by_allowed_clients(
         db.query(Customer),
         Customer.client_id,
@@ -88,8 +124,117 @@ def list_customers(
     )
     if q:
         termo = f"%{q.strip()}%"
-        query = query.filter(or_(Customer.razao_social.ilike(termo), Customer.documento.ilike(termo)))
+        query = query.filter(
+            or_(
+                Customer.razao_social.ilike(termo),
+                Customer.documento.ilike(termo),
+                Customer.grupo.ilike(termo),
+                Customer.email.ilike(termo),
+            )
+        )
+    if grupo is not None and grupo.strip() != "":
+        g_clean = grupo.strip()
+        if g_clean == "__SEM_GRUPO__":
+            query = query.filter(or_(Customer.grupo.is_(None), Customer.grupo == ""))
+        else:
+            query = query.filter(func.lower(Customer.grupo) == g_clean.lower())
+    return query
+
+
+@router.get("/customers", response_model=List[CustomerResponse])
+def list_customers(
+    client_id: Optional[int] = Query(None, description="ID do Prestador (retorna os vinculados e os globais)"),
+    q: Optional[str] = Query(None, description="Busca por documento, razão social, grupo ou e-mail"),
+    grupo: Optional[str] = Query(None, description="Filtro exato por grupo (ou '__SEM_GRUPO__')"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Lista os tomadores recorrentes cadastrados."""
+    query = _filter_customers_query(db, current_user, client_id=client_id, q=q, grupo=grupo)
     return query.order_by(Customer.razao_social.asc()).all()
+
+
+@router.get("/customers/groups")
+def list_customer_groups(
+    client_id: Optional[int] = Query(None, description="ID do Prestador para filtrar grupos"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Lista grupos distintos de tomadores com contagem respeitando RBAC."""
+    base_q = _filter_customers_query(db, current_user, client_id=client_id)
+    rows = base_q.with_entities(Customer.grupo).all()
+    counts: Dict[str, int] = {}
+    sem_grupo = 0
+    for (grp,) in rows:
+        norm = _normalize_group(grp)
+        if norm:
+            counts[norm] = counts.get(norm, 0) + 1
+        else:
+            sem_grupo += 1
+    groups_sorted = [
+        {"grupo": name, "total": total}
+        for name, total in sorted(counts.items(), key=lambda kv: kv[0].lower())
+    ]
+    return {"groups": groups_sorted, "sem_grupo": sem_grupo, "total_tomadores": len(rows)}
+
+
+@router.get("/customers/export")
+def export_customers_spreadsheet(
+    request: Request,
+    format: str = Query("xlsx", description="csv ou xlsx"),
+    client_id: Optional[int] = Query(None, description="ID do Prestador para filtrar"),
+    q: Optional[str] = Query(None, description="Filtro de busca"),
+    grupo: Optional[str] = Query(None, description="Filtro por grupo"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Exporta a lista filtrada de tomadores recorrentes em CSV ou XLSX (respeitando RBAC)."""
+    fmt_clean = (format or "xlsx").strip().lower()
+    if fmt_clean not in {"csv", "xlsx"}:
+        raise HTTPException(status_code=400, detail="Formato inválido. Utilize 'csv' ou 'xlsx'.")
+    customers = (
+        _filter_customers_query(db, current_user, client_id=client_id, q=q, grupo=grupo)
+        .order_by(Customer.razao_social.asc())
+        .all()
+    )
+    export_rows = [
+        [
+            c.documento or "",
+            c.razao_social or "",
+            c.grupo or "",
+            c.email or "",
+            c.telefone or "",
+            c.cep or "",
+            c.logradouro or "",
+            c.numero or "",
+            c.complemento or "",
+            c.bairro or "",
+            c.codigo_municipio or "",
+            c.uf or "",
+            c.inscricao_municipal or "",
+        ]
+        for c in customers
+    ]
+    AuditService.record(
+        db,
+        action="registry.customer_export",
+        entity_type="customer",
+        client_id=client_id,
+        current_user=current_user,
+        summary=f"Exportação de {len(export_rows)} tomador(es) em {fmt_clean.upper()}.",
+        details={"format": fmt_clean, "total": len(export_rows), "grupo": grupo},
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+    return _build_export_response(
+        _CUSTOMER_SPREADSHEET_HEADERS,
+        export_rows,
+        "tomadores_exportados",
+        fmt_clean,
+        sheet_title="Tomadores",
+        text_columns=_CUSTOMER_TEXT_COLUMNS,
+    )
 
 
 @router.post("/customers", response_model=CustomerResponse)
@@ -119,6 +264,7 @@ def create_customer(
         bairro=payload.bairro,
         codigo_municipio=clean_digits(payload.codigo_municipio or "3201308") or "3201308",
         uf=(payload.uf or "ES").upper(),
+        grupo=_normalize_group(payload.grupo),
     )
     db.add(customer)
     db.flush()
@@ -169,6 +315,10 @@ def update_customer(
         data["cep"] = clean_digits(data["cep"])
     if "codigo_municipio" in data and data["codigo_municipio"]:
         data["codigo_municipio"] = clean_digits(data["codigo_municipio"])
+    if "grupo" in data:
+        data["grupo"] = _normalize_group(data["grupo"])
+    if "uf" in data and data["uf"]:
+        data["uf"] = str(data["uf"]).strip()[:2].upper()
 
     for k, v in data.items():
         setattr(customer, k, v)
@@ -553,26 +703,171 @@ def delete_service_items_batch(
 # ==============================================================================
 
 
+def _analyze_customer_import_rows(
+    rows: List[Dict[str, Any]],
+    db: Session,
+    *,
+    client_id: Optional[int],
+    atualizar_existentes: bool,
+    validar_dv_estrito: bool = False,
+) -> Dict[str, Any]:
+    """Analisa e valida linhas de importação de tomadores (SSoT compartilhada entre preview e import)."""
+    existing_q = db.query(Customer)
+    if client_id is not None:
+        existing_q = existing_q.filter(Customer.client_id == client_id)
+    else:
+        existing_q = existing_q.filter(Customer.client_id.is_(None))
+    existing_by_doc: Dict[str, Customer] = {c.documento: c for c in existing_q.all() if c.documento}
+
+    seen_in_file: set[str] = set()
+    itens: List[Dict[str, Any]] = []
+    novos = 0
+    atualizar = 0
+    ignorados = 0
+    erros: List[Dict[str, Any]] = []
+    avisos_count = 0
+
+    for row in rows:
+        linha = row.get("_linha")
+        doc_raw = row.get("documento") or row.get("cnpj") or row.get("cpf_cnpj") or row.get("cpf")
+        doc = _clean_doc(doc_raw)
+        razao = str(row.get("razao_social") or row.get("nome") or row.get("tomador") or "").strip()
+        grupo = _normalize_group(row.get("grupo") or row.get("tag") or row.get("categoria"))
+        email_raw = str(row.get("email") or "").strip() or None
+        tel_raw = clean_digits(str(row.get("telefone") or "")) or None
+        cep_raw = clean_digits(str(row.get("cep") or "")) or None
+        ibge_raw = clean_digits(str(row.get("codigo_municipio") or row.get("ibge") or "")) or None
+        uf_raw = str(row.get("uf") or "").strip().upper()
+
+        row_errors: List[str] = []
+        row_warnings: List[str] = []
+
+        if len(doc) not in (11, 14):
+            row_errors.append(f"Documento inválido ('{doc_raw or ''}'). Deve ter 11 (CPF) ou 14 (CNPJ) caracteres.")
+        else:
+            dv_ok, _, dv_err = _validate_cpf_cnpj(doc)
+            if not dv_ok and dv_err:
+                if validar_dv_estrito:
+                    row_errors.append(dv_err)
+                else:
+                    row_warnings.append(dv_err)
+
+        if not razao:
+            row_errors.append(f"Razão social obrigatória{f' para o documento {doc}' if doc else ''}.")
+
+        if email_raw and not _EMAIL_SIMPLE_RE.match(email_raw):
+            row_warnings.append(f"E-mail '{email_raw}' parece inválido.")
+        if cep_raw and len(cep_raw) != 8:
+            row_warnings.append(f"CEP '{cep_raw}' deve conter 8 dígitos.")
+        if ibge_raw and len(ibge_raw) != 7:
+            row_warnings.append(f"Código IBGE '{ibge_raw}' deve conter 7 dígitos.")
+        if uf_raw and uf_raw[:2] not in _VALID_UFS:
+            row_errors.append(f"UF inválida ('{uf_raw}').")
+
+        if row_errors:
+            err_msg = " ".join(row_errors)
+            erros.append({"linha": linha, "documento": doc, "erro": err_msg})
+            itens.append(
+                {
+                    "linha": linha,
+                    "documento": doc,
+                    "razao_social": razao,
+                    "grupo": grupo,
+                    "email": email_raw,
+                    "acao": "erro",
+                    "erros": row_errors,
+                    "avisos": row_warnings,
+                    "fields": None,
+                    "existing": None,
+                }
+            )
+            avisos_count += len(row_warnings)
+            continue
+
+        if doc in seen_in_file:
+            ignorados += 1
+            dup_warn = f"Documento {doc} duplicado na própria planilha (linha ignorada)."
+            row_warnings.append(dup_warn)
+            avisos_count += len(row_warnings)
+            itens.append(
+                {
+                    "linha": linha,
+                    "documento": doc,
+                    "razao_social": razao,
+                    "grupo": grupo,
+                    "email": email_raw,
+                    "acao": "ignorado",
+                    "erros": [],
+                    "avisos": row_warnings,
+                    "fields": None,
+                    "existing": None,
+                }
+            )
+            continue
+        seen_in_file.add(doc)
+
+        fields = {
+            "razao_social": razao,
+            "grupo": grupo,
+            "inscricao_municipal": str(row.get("inscricao_municipal") or "").strip() or None,
+            "email": email_raw,
+            "telefone": tel_raw,
+            "cep": cep_raw,
+            "logradouro": str(row.get("logradouro") or row.get("endereco") or "").strip() or None,
+            "numero": str(row.get("numero") or "S/N").strip() or "S/N",
+            "complemento": str(row.get("complemento") or "").strip() or None,
+            "bairro": str(row.get("bairro") or "").strip() or None,
+            "codigo_municipio": ibge_raw or "3201308",
+            "uf": (uf_raw or "ES")[:2].upper(),
+        }
+
+        existing = existing_by_doc.get(doc)
+        if existing:
+            if atualizar_existentes:
+                acao = "atualizar"
+                atualizar += 1
+            else:
+                acao = "ignorado"
+                ignorados += 1
+        else:
+            acao = "novo"
+            novos += 1
+
+        avisos_count += len(row_warnings)
+        itens.append(
+            {
+                "linha": linha,
+                "documento": doc,
+                "razao_social": razao,
+                "grupo": grupo,
+                "email": email_raw,
+                "acao": acao,
+                "erros": [],
+                "avisos": row_warnings,
+                "fields": fields,
+                "existing": existing,
+            }
+        )
+
+    return {
+        "total_lidas": len(rows),
+        "novos": novos,
+        "atualizar": atualizar,
+        "ignorados": ignorados,
+        "erros_count": len(erros),
+        "avisos_count": avisos_count,
+        "erros": erros,
+        "itens": itens,
+    }
+
+
 @router.get("/customers/import/template")
 def download_customers_template(format: str = Query("xlsx", description="csv ou xlsx")):
     """Baixa planilha modelo pronta para importação de tomadores recorrentes."""
-    headers = [
-        "documento",
-        "razao_social",
-        "email",
-        "telefone",
-        "cep",
-        "logradouro",
-        "numero",
-        "complemento",
-        "bairro",
-        "codigo_municipio",
-        "uf",
-        "inscricao_municipal",
-    ]
     sample = [
         "12.345.678/0001-95",
         "EMPRESA EXEMPLO LTDA",
+        "Mensalistas",
         "financeiro@exemplo.com.br",
         "27999990000",
         "29140000",
@@ -584,7 +879,79 @@ def download_customers_template(format: str = Query("xlsx", description="csv ou 
         "ES",
         "123456",
     ]
-    return _build_template_response(headers, sample, "modelo_importacao_tomadores", format)
+    instructions = [
+        ["Campo", "Obrigatório", "Descrição / Exemplo"],
+        ["documento", "Sim", "CPF (11 dígitos) ou CNPJ numérico/alfanumérico (14 caracteres)."],
+        ["razao_social", "Sim", "Nome completo ou Razão Social do tomador."],
+        ["grupo", "Não", "Grupo/tag para organizar clientes e filtrar no Lote Rápido (ex.: Mensalistas, VIP, Locatários)."],
+        ["email", "Não", "E-mail do tomador para envio automático de XML e DANFSe."],
+        ["telefone", "Não", "DDD + número (apenas dígitos)."],
+        ["cep", "Não", "CEP com 8 dígitos (zeros à esquerda preservados)."],
+        ["codigo_municipio", "Não", "Código IBGE de 7 dígitos (ex.: 3201308)."],
+        ["uf", "Não", "Sigla da UF com 2 letras (ex.: ES, SP, MG)."],
+    ]
+    return _build_template_response(
+        _CUSTOMER_SPREADSHEET_HEADERS,
+        sample,
+        "modelo_importacao_tomadores",
+        format,
+        sheet_title="Tomadores",
+        instructions_rows=instructions,
+        text_columns=_CUSTOMER_TEXT_COLUMNS,
+    )
+
+
+@router.post("/customers/import/preview")
+async def preview_customers_batch(
+    file: UploadFile = File(...),
+    client_id: Optional[int] = Form(None),
+    atualizar_existentes: bool = Form(True),
+    validar_dv_estrito: bool = Form(False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Pré-visualiza e valida uma planilha CSV/XLSX de tomadores antes de gravar no banco (dry-run)."""
+    _assert_registry_client_access(db, current_user, client_id)
+    content = await file.read()
+    try:
+        parsed = _parse_spreadsheet_with_meta(content, file.filename or "import.csv")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Não foi possível ler a planilha: {exc}") from exc
+
+    analysis = _analyze_customer_import_rows(
+        parsed["rows"],
+        db,
+        client_id=client_id,
+        atualizar_existentes=atualizar_existentes,
+        validar_dv_estrito=validar_dv_estrito,
+    )
+    return {
+        "filename": file.filename or "import.csv",
+        "headers": parsed["headers"],
+        "duplicate_headers": parsed["duplicate_headers"],
+        "total_lidas": analysis["total_lidas"],
+        "novos": analysis["novos"],
+        "atualizar": analysis["atualizar"],
+        "ignorados": analysis["ignorados"],
+        "erros_count": analysis["erros_count"],
+        "avisos_count": analysis["avisos_count"],
+        "erros": analysis["erros"],
+        "itens": [
+            {
+                "linha": item["linha"],
+                "documento": item["documento"],
+                "razao_social": item["razao_social"],
+                "grupo": item["grupo"],
+                "email": item["email"],
+                "acao": item["acao"],
+                "erros": item["erros"],
+                "avisos": item["avisos"],
+            }
+            for item in analysis["itens"]
+        ],
+    }
 
 
 @router.post("/customers/import")
@@ -593,6 +960,7 @@ async def import_customers_batch(
     file: UploadFile = File(...),
     client_id: Optional[int] = Form(None),
     atualizar_existentes: bool = Form(True),
+    validar_dv_estrito: bool = Form(False),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -601,59 +969,36 @@ async def import_customers_batch(
     content = await file.read()
     try:
         rows = _parse_spreadsheet_rows(content, file.filename or "import.csv")
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Não foi possível ler a planilha: {exc}") from exc
 
+    analysis = _analyze_customer_import_rows(
+        rows,
+        db,
+        client_id=client_id,
+        atualizar_existentes=atualizar_existentes,
+        validar_dv_estrito=validar_dv_estrito,
+    )
+
     criados = 0
     atualizados = 0
-    ignorados = 0
-    erros: List[Dict[str, Any]] = []
+    ignorados = analysis["ignorados"]
+    erros = analysis["erros"]
 
-    for row in rows:
-        linha = row.get("_linha")
-        doc_raw = row.get("documento") or row.get("cnpj") or row.get("cpf_cnpj") or row.get("cpf")
-        doc = _clean_doc(doc_raw)
-        razao = str(row.get("razao_social") or row.get("nome") or row.get("tomador") or "").strip()
-
-        if len(doc) not in (11, 14):
-            erros.append({"linha": linha, "erro": f"Documento inválido ('{doc_raw or ''}')."})
-            continue
-        if not razao:
-            erros.append({"linha": linha, "erro": f"Razão social obrigatória para o documento {doc}."})
-            continue
-
-        existing_q = db.query(Customer).filter(Customer.documento == doc)
-        if client_id is not None:
-            existing_q = existing_q.filter(Customer.client_id == client_id)
-        else:
-            existing_q = existing_q.filter(Customer.client_id.is_(None))
-        existing = existing_q.first()
-
-        fields = {
-            "razao_social": razao,
-            "inscricao_municipal": str(row.get("inscricao_municipal") or "").strip() or None,
-            "email": str(row.get("email") or "").strip() or None,
-            "telefone": clean_digits(str(row.get("telefone") or "")) or None,
-            "cep": clean_digits(str(row.get("cep") or "")) or None,
-            "logradouro": str(row.get("logradouro") or row.get("endereco") or "").strip() or None,
-            "numero": str(row.get("numero") or "S/N").strip() or "S/N",
-            "complemento": str(row.get("complemento") or "").strip() or None,
-            "bairro": str(row.get("bairro") or "").strip() or None,
-            "codigo_municipio": clean_digits(str(row.get("codigo_municipio") or row.get("ibge") or "3201308")) or "3201308",
-            "uf": (str(row.get("uf") or "ES").strip() or "ES")[:2].upper(),
-        }
-
-        if existing:
-            if not atualizar_existentes:
-                ignorados += 1
-                continue
+    for item in analysis["itens"]:
+        acao = item["acao"]
+        fields = item["fields"]
+        if acao == "novo" and fields:
+            db.add(Customer(client_id=client_id, documento=item["documento"], **fields))
+            criados += 1
+        elif acao == "atualizar" and fields and item["existing"] is not None:
+            existing = item["existing"]
             for k, v in fields.items():
                 if v is not None:
                     setattr(existing, k, v)
             atualizados += 1
-        else:
-            db.add(Customer(client_id=client_id, documento=doc, **fields))
-            criados += 1
 
     AuditService.record(
         db,
@@ -669,6 +1014,7 @@ async def import_customers_batch(
             "atualizados": atualizados,
             "ignorados": ignorados,
             "erros_count": len(erros),
+            "avisos_count": analysis["avisos_count"],
         },
         status="success",
         ip_address=get_client_ip(request),
@@ -680,6 +1026,7 @@ async def import_customers_batch(
         "criados": criados,
         "atualizados": atualizados,
         "ignorados": ignorados,
+        "avisos_count": analysis["avisos_count"],
         "erros": erros,
     }
 
@@ -732,6 +1079,8 @@ async def import_services_batch(
     content = await file.read()
     try:
         rows = _parse_spreadsheet_rows(content, file.filename or "import.csv")
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Não foi possível ler a planilha: {exc}") from exc
 

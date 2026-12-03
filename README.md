@@ -68,7 +68,11 @@ O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNP
 
 > 🌐 **Demonstração ao vivo:** teste o sistema online em [https://nfse-manager.isolutionstech.com.br/](https://nfse-manager.isolutionstech.com.br/).
 
-### 🖼️ Conheça o NFSe Manager Pro (`v0.4.0`)
+### 🎬 Tour Visual & Telas do NFSe Manager Pro
+
+<p align="center">
+  <img src="docs/assets/screenshots/nfse-manager-tour.gif" alt="Tour visual animado do NFSe Manager Pro: Dashboard YoY, Emissor ADN v1.01, Lotes Recorrentes, Conferência e Diagnóstico LGPD" width="100%">
+</p>
 
 | Dashboard Analítico (Emissão vs. Competência + YoY) | Tema Claro & Modo Privacidade (Botão "Olho") |
 | :---: | :---: |
@@ -109,10 +113,15 @@ O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNP
   - **Command Palette (`Ctrl+K` / `/api/search/quick`):** busca instantânea por empresa, CNPJ, nº/chave da nota, tomador ou tela respeitando RBAC.
   - **Paginação Server-Side (`/api/invoices/paged`):** navegação paginada com busca por número/chave/tomador e filtro por status para escritórios com milhares de notas.
   - Sincronização assíncrona em background de notas `emitidas` e `recebidas` + **Cofre de Notas ADN (DistDFe / NSU via mTLS)** (`/api/adn/cofre/sincronizar`), download individual/lote (`.zip`), **Visualizador Embutido de DANFSe offline (`PDF.js` + zoom)** compatível com Linux WebKitGTK e **Espelhamento Local** (File System Access API).
-- **Emissão de NFS-e (Individual, Planilha e Lotes Recorrentes em 1 Clique)**:
+- **Emissão de NFS-e (Individual, Planilha, Lotes Recorrentes, Locação de Imóveis & Estorno em Lote)**:
+  - **Tomadores em Massa & Grupos (`/api/customers/groups`, `/api/customers/import/preview`, `/api/customers/export`)**: organize tomadores por grupos (com seleção rápida no Lote), valide planilhas CSV/XLSX em **prévia dry-run** antes de gravar e exporte com defesa anti-Formula Injection.
+  - **Conferência de Numeração DPS (`/api/adn/dps/conferir`) & Estorno Fiscal em Lote (`/api/adn/nfse/cancelar-lote`)**: detecta lacunas na série, consulta o ADN para recuperar notas perdidas, recalibra o contador de DPS e permite estornar (`e101101`) múltiplas notas ou um lote inteiro com sincronização automática de status.
+  - **Locação de Imóveis (`LC 214/2025` — `/api/tax/calculate-locacao` + XSD `<imovel>`)**: cálculo automático do **Redutor Social residencial (Art. 260)**, redução de 70% (`cClassTrib 200027` / `cIndOp 020101`), vencimento mensal ajustado para meses curtos e serialização do bloco oficial `<imovel>` (`cCIB`, `inscImobFisc` ou endereço) validado no `DPS_v1.01.xsd`.
   - **Modelos Salvos de Lote Recorrente (`/api/recurring-batches`)**: salve listas mensais de tomadores + serviço + valores customizados e reemita todo o mês em **1 clique** usando o motor SSoT `AdnService`.
   - **Importação por Planilha de Notas (`/api/batch-emission`)**: staging persistente (CSV/XLSX) com validação em 3 níveis (Estrutural, Cadastral e Fiscal/XSD v1.01), edição inline, consulta prévia de itens `UNKNOWN` (`consultar_dps`) e exportação.
   - **Cadastros Recorrentes (`/api/customers`, `/api/service-items`)**, consulta automática de CNPJ alfanumérico/CEP (`/api/lookup/*`), **Fila de Contingência Offline (`/api/adn/fila`)** + worker automático com lock distribuído, **Cancelamento (`e101101`)** e **Substituição (`e105102`)**.
+- **Diagnóstico & Auditoria com Anonimização LGPD (`/api/audit-logs/export`, `/api/system/diagnostics/export`)**:
+  - Exporte a Trilha de Auditoria em CSV/JSON ou baixe um **pacote ZIP de diagnóstico para suporte** com **mascaramento LGPD automático** de CPF, CNPJ, e-mails, telefones, IPs, nomes e redação de segredos/tokens (zero `.env`, chaves ou `.pfx`).
 - **Motor Tributário da Reforma Tributária (NT 1.101 / LC 214/2025 / NT 2026.005 — Base RFB `V0074`)**:
   - **Cruzamento Anexo VIII × Calculadora RFB & Virada de `07/12/2026`**: catálogos oficiais atualizáveis com ambas as janelas de vigência (`2026-01-01..2026-12-06` e `2026-12-07+`) para os 417 códigos NBS alterados pela `V0074`, filtro por `data_competencia`, alertas preventivos `E0930`/`W0930`/`E0961` e atualização direta via `/api/catalogs/sync`.
   - Cálculo integrado de `ISSQN`, retenções federais (`PIS`, `COFINS`, `IRRF`, `CSLL`, `INSS`), `IBS/CBS` e grupo **`gTribSN`** do Simples Nacional (`/api/tax/calculate-simples`).

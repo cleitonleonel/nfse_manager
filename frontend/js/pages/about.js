@@ -1001,6 +1001,42 @@ export async function uploadRestoreBackup(inputEl) {
     }
 }
 
+export async function downloadDiagnosticsZip() {
+    const btn = document.getElementById('btn-export-diagnostics-lgpd');
+    const orig = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Gerando ZIP LGPD...'; }
+    try {
+        showTaskToast('Gerando Diagnóstico LGPD', 'Coletando ambiente, auditoria e logs anonimizados...', { autoProgress: true });
+        const res = await authFetch('/api/system/diagnostics/export');
+        if (!res.ok) {
+            let msg = await res.text();
+            try {
+                const parsed = JSON.parse(msg);
+                if (parsed?.detail) msg = parsed.detail;
+            } catch (_) {}
+            throw new Error(msg || `Erro HTTP ${res.status}`);
+        }
+        const blob = await res.blob();
+        const disp = res.headers.get('Content-Disposition') || '';
+        const match = disp.match(/filename=([^;]+)/i);
+        const filename = match ? match[1].replace(/["']/g, '').trim() : 'nfse_diagnostico_lgpd.zip';
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        completeTaskToast('Diagnóstico LGPD Pronto', `Pacote ${filename} baixado sem PII nem segredos.`, 4500);
+    } catch (e) {
+        failTaskToast('Erro no Diagnóstico', e.message || 'Falha ao exportar diagnóstico.');
+        await uiAlert({ title: 'Erro ao exportar diagnóstico LGPD', message: e.message, variant: 'error' });
+    } finally {
+        if (btn) { btn.disabled = false; btn.textContent = orig || 'Diagnóstico LGPD (ZIP)'; }
+    }
+}
+
 function renderCatalogsStatus(status) {
     const versaoDb = status?.versao_db ? `${status.versao_db}${status.data_versao_db ? ` (${status.data_versao_db})` : ''}` : '-';
     const totais = status?.totais || {};

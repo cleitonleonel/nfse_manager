@@ -1,6 +1,6 @@
 import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
-import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm } from '../core/ui.js';
+import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm, uiPrompt } from '../core/ui.js';
 
 let activeBatchId = null;
 let cachedBatchItems = [];
@@ -440,6 +440,49 @@ export async function cancelActiveBatch() {
         await openBatchDetail(activeBatchId);
     } catch (e) {
         await uiAlert({ title: 'Erro ao cancelar lote', message: e.message, variant: 'error' });
+    }
+}
+
+export async function estornarNotasActiveBatch() {
+    if (!activeBatchId) return;
+    const motivo = await uiPrompt({
+        title: 'Estornar Notas Autorizadas do Lote',
+        subtitle: 'Esta ação envia o evento fiscal de cancelamento (e101101) ao ADN para todas as notas autorizadas deste lote.',
+        label: 'Justificativa do estorno em lote (mín. 15 caracteres)',
+        type: 'textarea',
+        defaultValue: 'Estorno em lote efetuado devido a erro na emissão dos documentos.',
+        minLength: 15,
+        confirmText: 'Estornar Notas do Lote',
+        cancelText: 'Voltar',
+        variant: 'danger',
+        icon: 'warning',
+    });
+    if (!motivo || motivo.trim().length < 15) return;
+
+    const transmitir = document.getElementById('batch-transmitir')?.checked ?? true;
+    try {
+        showTaskToast('Estornando Lote', 'Transmitindo cancelamentos (e101101) ao ADN Nacional...', { autoProgress: true });
+        const res = await api('/adn/nfse/cancelar-lote', 'POST', {
+            batch_id: activeBatchId,
+            motivo_codigo: 1,
+            motivo_descricao: motivo.trim(),
+            transmitir,
+        });
+        completeTaskToast(
+            'Estorno em Lote Concluído',
+            `Canceladas: ${res.canceladas} | Ignoradas: ${res.ignoradas} | Erros: ${res.erros}`,
+            5000
+        );
+        await loadBatchImports();
+        await openBatchDetail(activeBatchId);
+        await uiAlert({
+            title: 'Resultado do Estorno em Lote',
+            message: `Total analisado: ${res.total}\nCanceladas: ${res.canceladas}\nIgnoradas: ${res.ignoradas}\nErros: ${res.erros}`,
+            variant: res.erros > 0 ? 'warning' : 'success',
+        });
+    } catch (e) {
+        failTaskToast('Erro no Estorno em Lote', e.message);
+        await uiAlert({ title: 'Erro ao estornar notas do lote', message: e.message, variant: 'error' });
     }
 }
 

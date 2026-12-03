@@ -245,6 +245,62 @@ def parse_spreadsheet_rows(content: bytes, filename: str) -> List[Dict[str, Any]
     return parse_spreadsheet_with_meta(content=content, filename=filename)["rows"]
 
 
+def sanitize_spreadsheet_cell(val: Any) -> Any:
+    """Previne CSV/Excel Formula Injection prefixando células textuais iniciadas por `=`, `+`, `-`, `@`, `\\t`, `\\r` ou `\\n` (inclusive após espaços)."""
+    if not isinstance(val, str) or not val:
+        return val
+    stripped = val.lstrip(" \t\r\n")
+    if val[0] in ("=", "+", "-", "@", "\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@")):
+        return "'" + val
+    return val
+
+
+def build_export_response(
+    headers: List[str],
+    rows: List[List[Any]],
+    filename_base: str,
+    fmt: str,
+    sheet_title: str = "Exportação",
+    text_columns: Optional[List[int]] = None,
+) -> StreamingResponse:
+    """Gera resposta de download segura (anti-Formula Injection) para listas em CSV (`;`) ou XLSX."""
+    fmt_clean = (fmt or "xlsx").strip().lower()
+    safe_rows = [[sanitize_spreadsheet_cell(cell) for cell in row] for row in rows]
+    if fmt_clean == "csv":
+        out = io.StringIO()
+        writer = csv.writer(out, delimiter=";")
+        writer.writerow(headers)
+        for row in safe_rows:
+            writer.writerow(row)
+        payload = ("\ufeff" + out.getvalue()).encode("utf-8")
+        return StreamingResponse(
+            io.BytesIO(payload),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.csv"},
+        )
+    if fmt_clean == "xlsx":
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = sheet_title[:31]
+        ws.append(headers)
+        for row in safe_rows:
+            ws.append(row)
+        if text_columns:
+            max_r = max(2, len(safe_rows) + 1)
+            for col_idx in text_columns:
+                for row_idx in range(2, max_r + 1):
+                    ws.cell(row=row_idx, column=col_idx).number_format = "@"
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return StreamingResponse(
+            buf,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f"attachment; filename={filename_base}.xlsx"},
+        )
+    raise HTTPException(status_code=400, detail="Formato inválido. Utilize 'csv' ou 'xlsx'.")
+
+
 def build_template_response(
     headers: List[str],
     sample_row: List[Any],

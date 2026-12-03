@@ -1,4 +1,4 @@
-import { api } from '../core/api.js';
+import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
 import { enhanceSelects } from '../core/custom-select.js';
 import { openModal, closeModal, completeTaskToast, uiAlert, uiConfirm, escapeAttr, formatCnpj } from '../core/ui.js';
@@ -560,5 +560,35 @@ export async function loadAuditLogs(page = 1) {
         }).join('');
     } catch (e) {
         tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; color:var(--red-text);">${escapeAttr(e?.message || 'Erro ao carregar trilha de auditoria.')}</td></tr>`;
+    }
+}
+
+export async function exportAuditLogs(fmt = 'csv', anonymize = true) {
+    const params = new URLSearchParams({
+        format: fmt,
+        anonymize: anonymize ? 'true' : 'false',
+    });
+    const q = (document.getElementById('audit-search-input')?.value || '').trim();
+    const entity = (document.getElementById('audit-entity-filter')?.value || '').trim();
+    const status = (document.getElementById('audit-status-filter')?.value || '').trim();
+    if (q) params.set('q', q);
+    if (entity) params.set('entity_type', entity);
+    if (status) params.set('status', status);
+
+    try {
+        const res = await authFetch(`/api/audit-logs/export?${params.toString()}`);
+        if (!res.ok) throw new Error(await res.text());
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `auditoria_${anonymize ? 'lgpd' : 'completo'}.${fmt}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        completeTaskToast('Auditoria Exportada', `Arquivo ${fmt.toUpperCase()} anonimizado (LGPD) baixado.`, 3500);
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao exportar trilha de auditoria', message: e.message, variant: 'error' });
     }
 }

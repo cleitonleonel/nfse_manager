@@ -14,9 +14,11 @@ from sqlalchemy.orm import Session
 from app.api.permissions import assert_client_access, assert_invoice_access, is_admin_user
 from app.api.routers.auth import get_current_user, require_admin_user
 from app.database import get_db
-from app.models import Customer, Invoice, ServiceItem, User
+from app.models import BatchImport, BatchImportItem, Customer, Invoice, ServiceItem, User
 from app.schemas import (
+    CancelarNfseLoteRequest,
     CancelarNfseRequest,
+    ConferirDpsRequest,
     EmitirDpsLoteRequest,
     EmitirDpsRequest,
     EnviarEmailNfseRequest,
@@ -203,6 +205,134 @@ async def cancelar_nfse_adn(
             "retorno_adn": res.get("retorno_adn"),
         },
         status="success" if ok_adn else "error",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+    return res
+
+
+@router.post("/dps/conferir")
+async def conferir_numeracao_dps_adn(
+    req: ConferirDpsRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Confere a sequência de numeração DPS da empresa, identifica lacunas, consulta ADN (opcional) e recalibra contador."""
+    assert_client_access(db, current_user, req.client_id, allow_none_for_admin=False)
+    res = await AdnService.conferir_numeracao_dps(db=db, req=req)
+    AuditService.record(
+        db,
+        action="emission.dps_reconcile",
+        entity_type="client",
+        entity_id=req.client_id,
+        client_id=req.client_id,
+        current_user=current_user,
+        summary=(
+            f"Conferência DPS série {res['serie']} ({res['ambiente']}): "
+            f"{res['total_lacunas']} lacuna(s), {len(res['recuperadas_adn'])} recuperada(s) no ADN."
+        ),
+        details={
+            "serie": res["serie"],
+            "ambiente": res["ambiente"],
+            "total_lacunas": res["total_lacunas"],
+            "recuperadas_adn": len(res["recuperadas_adn"]),
+            "contador_ajustado": res["contador_ajustado"],
+            "ultimo_numero_dps_novo": res["ultimo_numero_dps_novo"],
+        },
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+    return res
+
+
+@router.post("/nfse/cancelar-lote")
+async def cancelar_nfse_lote_adn(
+    req: CancelarNfseLoteRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Estorna (cancela via evento e101101) múltiplas NFS-e selecionadas ou pertencentes a um lote (batch_id)."""
+    if not req.batch_id and not req.invoice_ids:
+        raise HTTPException(
+            status_code=400,
+            detail="Informe 'batch_id' ou uma lista de 'invoice_ids' para realizar o estorno em lote.",
+        )
+
+    target_invoices: List[Invoice] = []
+    seen_ids: set[int] = set()
+    audit_client_id = req.client_id
+
+    if req.batch_id:
+        batch = db.query(BatchImport).filter(BatchImport.id == req.batch_id).first()
+        if not batch:
+            raise HTTPException(status_code=404, detail=f"Lote '{req.batch_id}' não encontrado.")
+        assert_client_access(db, current_user, batch.client_id, allow_none_for_admin=False)
+        audit_client_id = batch.client_id
+        batch_items = (
+            db.query(BatchImportItem)
+            .filter(BatchImportItem.batch_id == batch.id, BatchImportItem.invoice_id.isnot(None))
+            .all()
+        )
+        inv_ids_from_batch = [int(it.invoice_id) for it in batch_items if it.invoice_id is not None]
+        if inv_ids_from_batch:
+            invs = db.query(Invoice).filter(Invoice.id.in_(inv_ids_from_batch)).order_by(Invoice.id.asc()).all()
+            for inv in invs:
+                if inv.id not in seen_ids:
+                    assert_invoice_access(db, current_user, inv)
+                    target_invoices.append(inv)
+                    seen_ids.add(inv.id)
+
+    if req.invoice_ids:
+        invs = db.query(Invoice).filter(Invoice.id.in_(req.invoice_ids)).order_by(Invoice.id.asc()).all()
+        found_map = {inv.id: inv for inv in invs}
+        for inv_id in req.invoice_ids:
+            inv = found_map.get(int(inv_id))
+            if not inv:
+                raise HTTPException(status_code=404, detail=f"Nota fiscal ID {inv_id} não encontrada.")
+            assert_invoice_access(db, current_user, inv)
+            if req.client_id is not None and inv.client_id is not None and int(inv.client_id) != int(req.client_id):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"A nota fiscal ID {inv.id} não pertence à empresa (client_id={req.client_id}).",
+                )
+            if audit_client_id is None and inv.client_id is not None:
+                audit_client_id = inv.client_id
+            if inv.id not in seen_ids:
+                target_invoices.append(inv)
+                seen_ids.add(inv.id)
+
+    if not target_invoices:
+        raise HTTPException(
+            status_code=400,
+            detail="Nenhuma nota fiscal autorizada foi localizada para estorno neste lote/seleção.",
+        )
+
+    res = await AdnService.cancelar_nfse_lote(db=db, req=req, invoices=target_invoices)
+    audit_status = "error" if (res["erros"] > 0 and res["canceladas"] == 0) else "success"
+    AuditService.record(
+        db,
+        action="emission.cancel_nfse_batch",
+        entity_type="batch_import" if req.batch_id else "invoice",
+        entity_id=req.batch_id or ",".join(str(i.id) for i in target_invoices[:10]),
+        client_id=audit_client_id,
+        current_user=current_user,
+        summary=(
+            f"Estorno em lote concluído: {res['canceladas']} cancelada(s), "
+            f"{res['ignoradas']} ignorada(s), {res['erros']} erro(s)."
+        ),
+        details={
+            "batch_id": req.batch_id,
+            "total": res["total"],
+            "canceladas": res["canceladas"],
+            "ignoradas": res["ignoradas"],
+            "erros": res["erros"],
+            "motivo_codigo": req.motivo_codigo,
+            "transmitir": req.transmitir,
+        },
+        status=audit_status,
         ip_address=get_client_ip(request),
         commit=True,
     )

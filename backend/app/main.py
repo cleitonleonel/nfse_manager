@@ -6,6 +6,7 @@ frontend como conteúdo estático.
 
 from contextlib import asynccontextmanager
 import logging
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import sys
 
@@ -18,8 +19,8 @@ from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
-from app.core.config import get_catalogs_dir, get_cors_origins, is_docs_enabled  # noqa: E402
-from app.core.security import audit_secret_configuration  # noqa: E402
+from app.core.config import get_catalogs_dir, get_cors_origins, get_data_dir, is_docs_enabled  # noqa: E402
+from app.core.security import audit_secret_configuration, ensure_restrictive_permissions  # noqa: E402
 from app.database import engine  # noqa: E402
 from app.models import init_db  # noqa: E402
 from pynfse.adn import set_catalogs_dir  # noqa: E402
@@ -95,9 +96,37 @@ async def _security_headers_middleware(request: Request, call_next):
     response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
     return response
 
-# Logging
+# Logging (console + RotatingFileHandler restrito em <NFSE_DATA_DIR>/logs/nfse_manager.log)
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+def _configure_persistent_file_logging() -> None:
+    try:
+        logs_dir = get_data_dir() / "logs"
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        ensure_restrictive_permissions(logs_dir, is_dir=True)
+        log_file = logs_dir / "nfse_manager.log"
+        root_logger = logging.getLogger()
+        for existing in root_logger.handlers:
+            if isinstance(existing, RotatingFileHandler) and Path(getattr(existing, "baseFilename", "")) == log_file:
+                return
+        fh = RotatingFileHandler(
+            str(log_file),
+            maxBytes=5 * 1024 * 1024,
+            backupCount=3,
+            encoding="utf-8",
+        )
+        fh.setLevel(logging.INFO)
+        fh.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
+        root_logger.addHandler(fh)
+        if log_file.exists():
+            ensure_restrictive_permissions(log_file, is_dir=False)
+    except Exception as exc:
+        logger.debug("Log persistente em arquivo indisponível: %s", exc)
+
+
+_configure_persistent_file_logging()
 
 # Register routers
 app.include_router(auth.router)

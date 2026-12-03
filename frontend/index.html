@@ -208,6 +208,27 @@
         <input type="text" class="form-input" id="c-desc">
       </div>
 
+      <div class="form-group" style="margin-top:14px; border-top:1px solid var(--border); padding-top:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <label class="form-label" style="margin:0;">Numeração de DPS &amp; Conferência de Lacunas</label>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;" id="c-dps-actions-row">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.conferirDpsClient(false, false)" title="Analisa a sequência local e aponta números livres/lacunas">Conferir Numeração</button>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="App.conferirDpsClient(true, true)" title="Consulta lacunas no ADN Nacional e recalibra o contador de DPS">Consultar ADN &amp; Recalibrar</button>
+          </div>
+        </div>
+        <div class="modal-grid-2">
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="c-serie-dps">Série DPS Padrão</label>
+            <input type="text" class="form-input" id="c-serie-dps" placeholder="900" value="900" maxlength="5">
+          </div>
+          <div class="form-group" style="margin-bottom:0;">
+            <label class="form-label" for="c-ultimo-dps">Último Nº DPS Emitido</label>
+            <input type="number" min="0" class="form-input" id="c-ultimo-dps" placeholder="0" value="0">
+          </div>
+        </div>
+        <div id="c-dps-audit-result" style="display:none; margin-top:10px; padding:10px 12px; border-radius:8px; background:var(--bg3); border:1px solid var(--border2); font-size:12px;"></div>
+      </div>
+
       <div class="form-group" style="margin-top:16px; border-top:1px solid var(--border); padding-top:16px;">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <label class="form-label" style="margin:0;">E-mail &amp; Servidor SMTP do Prestador (Opcional)</label>

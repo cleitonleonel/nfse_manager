@@ -170,6 +170,7 @@ class CustomerBase(BaseModel):
     bairro: Optional[str] = None
     codigo_municipio: Optional[str] = "3201308"
     uf: Optional[str] = "ES"
+    grupo: Optional[str] = None
 
 
 class CustomerCreate(CustomerBase):
@@ -190,6 +191,7 @@ class CustomerUpdate(BaseModel):
     bairro: Optional[str] = None
     codigo_municipio: Optional[str] = None
     uf: Optional[str] = None
+    grupo: Optional[str] = None
 
 
 class CustomerResponse(CustomerBase):
@@ -460,6 +462,26 @@ class SimplesNacionalTaxRequest(BaseModel):
     tp_ret_issqn: Optional[int] = None
 
 
+class LocacaoImovelTaxRequest(BaseModel):
+    valor_aluguel: float = Field(..., ge=0, description="Valor mensal do aluguel em reais")
+    tipo_locacao: str = Field("residencial", description="residencial (aplica redutor social LC 214/2025) ou comercial")
+    redutor_social_mensal: Optional[float] = Field(
+        None,
+        ge=0,
+        description="Redutor social mensal por imóvel residencial (padrão LC 214/2025 Art. 260 = R$ 600,00)",
+    )
+    quantidade_imoveis: int = Field(1, ge=1, le=500, description="Quantidade de unidades residenciais locadas no contrato")
+    dia_vencimento: int = Field(10, ge=1, le=31, description="Dia de vencimento mensal do aluguel")
+    data_competencia: Optional[str] = Field(None, description="Data de competência AAAA-MM-DD (padrão: hoje)")
+    aliquota_ibs_uf: Optional[float] = Field(None, ge=0, le=100)
+    aliquota_ibs_mun: Optional[float] = Field(None, ge=0, le=100)
+    aliquota_cbs: Optional[float] = Field(None, ge=0, le=100)
+    c_cib: Optional[str] = Field(None, description="Código do Cadastro Imobiliário Brasileiro (8 caracteres)")
+    insc_imob_fisc: Optional[str] = Field(None, description="Inscrição imobiliária fiscal / IPTU")
+    endereco_resumo: Optional[str] = Field(None, description="Resumo do endereço do imóvel para discriminação da nota")
+    tp_ret_issqn: Optional[int] = None
+
+
 class TaxValidationRequest(BaseModel):
     cClassTrib: str
     cst: Optional[str] = None
@@ -576,6 +598,29 @@ class CancelarNfseRequest(BaseModel):
     certificado_pfx_b64: Optional[str] = None
     senha_certificado: Optional[str] = None
     transmitir: bool = True
+
+
+class CancelarNfseLoteRequest(BaseModel):
+    client_id: Optional[int] = Field(None, description="ID do cliente (opcional quando batch_id ou invoice_ids já identificam)")
+    batch_id: Optional[str] = Field(None, description="ID do lote de planilha (BatchImport) cujas notas autorizadas serão estornadas")
+    invoice_ids: Optional[List[int]] = Field(None, description="Lista explícita de IDs de notas (Invoice.id) a cancelar via e101101")
+    ambiente: Optional[str] = Field(None, description="Override de ambiente (se omitido, usa o ambiente da nota/empresa)")
+    motivo_codigo: int = Field(1, description="1 - Erro na Emissão; 2 - Serviço não Prestado; 9 - Outros")
+    motivo_descricao: str = Field(
+        "Estorno em lote efetuado devido a erro na emissão dos documentos.",
+        min_length=15,
+        max_length=255,
+    )
+    transmitir: bool = True
+
+
+class ConferirDpsRequest(BaseModel):
+    client_id: int = Field(..., description="ID da empresa prestadora")
+    serie: Optional[str] = Field(None, description="Série da DPS (padrão: serie_dps_padrao do cliente)")
+    ambiente: Optional[str] = Field(None, description="homologacao ou producao (padrão: ambiente_adn do cliente)")
+    consultar_adn: bool = Field(False, description="Consulta lacunas no ADN via consultar_dps para recuperar notas perdidas")
+    limite_consultas_adn: int = Field(20, ge=1, le=50, description="Limite máximo de consultas ao ADN por execução")
+    ajustar_contador: bool = Field(False, description="Recalibra Client.ultimo_numero_dps com base na sequência confirmada")
 
 
 class SubstituirNfseRequest(BaseModel):

@@ -182,6 +182,7 @@ class Customer(Base):
     bairro = Column(String, nullable=True)
     codigo_municipio = Column(String, nullable=True, default="3201308")
     uf = Column(String, nullable=True, default="ES")
+    grupo = Column(String, nullable=True, index=True)
 
     client = relationship("Client", back_populates="customers")
 
@@ -474,6 +475,7 @@ ADDITIVE_INDEX_SPECS = (
     ("recurring_batch_templates", "ix_recurring_batch_templates_client_id", "client_id"),
     ("recurring_batch_template_items", "ix_recurring_batch_template_items_template_id", "template_id"),
     ("recurring_batch_template_items", "ix_recurring_batch_template_items_customer_id", "customer_id"),
+    ("customers", "ix_customers_grupo", "grupo"),
 )
 
 
@@ -652,11 +654,16 @@ def init_db():
             logger.info("Aguardando banco de dados ficar disponível (%d/30): %s", attempt, exc)
             time.sleep(2.0)
 
+    customer_migrations = [
+        ("grupo", "VARCHAR"),
+    ]
+
     inspector = inspect(engine)
     with engine.connect() as conn:
         for table_name, migrations in (
             ("users", user_migrations),
             ("clients", client_migrations),
+            ("customers", customer_migrations),
             ("invoices", invoice_migrations),
         ):
             existing_cols = {col["name"] for col in inspector.get_columns(table_name)}
