@@ -429,6 +429,32 @@ export async function onSelectSavedService(val) {
     await recalculateEmissionPreview();
 }
 
+function syncCatalogOutOfTableWarning() {
+    const banner = document.getElementById('em-catalog-outdated-banner');
+    const bannerText = document.getElementById('em-catalog-outdated-banner-text');
+    if (!banner || !bannerText) return;
+
+    const cClassVal = (document.getElementById('em-cclasstrib')?.value || '').trim();
+    const cIndVal = (document.getElementById('em-cindop')?.value || '').trim();
+    const outItems = [];
+
+    if (cClassVal && catalogCClassTribs.length > 0 && !catalogCClassTribs.some(c => String(c.codigo) === cClassVal)) {
+        outItems.push(`<strong>cClassTrib ${escapeHtml(cClassVal)}</strong>`);
+    }
+    if (cIndVal && catalogIndOps.length > 0 && !catalogIndOps.some(i => String(i.cIndOp) === cIndVal)) {
+        outItems.push(`<strong>cIndOp ${escapeHtml(cIndVal)}</strong>`);
+    }
+
+    if (outItems.length > 0) {
+        const comp = getEmissionCompetenciaIso();
+        banner.style.display = 'block';
+        bannerText.innerHTML = `${outItems.join(' e ')} não consta(m) na tabela oficial vigente em <strong>${escapeHtml(comp)}</strong> (<em>Fora da tabela em uso</em>). Revise antes de transmitir — a emissão permanece liberada.`;
+    } else {
+        banner.style.display = 'none';
+        bannerText.innerHTML = '';
+    }
+}
+
 export function onSelectClassTrib(val) {
     if (!val) return;
     const hintClass = document.getElementById('hint-cclasstrib');
@@ -440,11 +466,14 @@ export function onSelectClassTrib(val) {
                 red = ` | Redução: ${found.perc_red_ibs}% IBS / ${found.perc_red_cbs || found.perc_red_ibs}% CBS`;
             }
             hintClass.innerHTML = `<span>${found.nome || found.nome_reduzido}${red}</span>`;
+        } else if (catalogCClassTribs.length > 0) {
+            hintClass.innerHTML = `<span style="color:#d97706; font-weight:600;">⚠️ ${escapeHtml(val)} — Fora da tabela em uso nesta competência (não bloqueia a emissão)</span>`;
         } else {
             const opt = document.getElementById('em-cclasstrib')?.selectedOptions?.[0];
             hintClass.innerHTML = `<span>${opt ? opt.text : `Classificação Tributária ${val}`}</span>`;
         }
     }
+    syncCatalogOutOfTableWarning();
     recalculateEmissionPreview();
 }
 
@@ -455,6 +484,8 @@ export function onSelectIndOp(val) {
         const found = catalogIndOps.find(i => String(i.cIndOp) === String(val));
         if (found) {
             hintIndop.innerHTML = `<span>Local de incidência: ${found.local_incidencia || 'Padrão'}</span>`;
+        } else if (catalogIndOps.length > 0) {
+            hintIndop.innerHTML = `<span style="color:#d97706; font-weight:600;">⚠️ ${escapeHtml(val)} — Fora da tabela em uso nesta competência (não bloqueia a emissão)</span>`;
         } else {
             const opt = document.getElementById('em-cindop')?.selectedOptions?.[0];
             hintIndop.innerHTML = `<span>${opt ? opt.text : `Indicador de Operação ${val}`}</span>`;
@@ -466,6 +497,7 @@ export function onSelectIndOp(val) {
         if (chk) chk.checked = true;
         if (sec) sec.style.display = 'block';
     }
+    syncCatalogOutOfTableWarning();
     recalculateEmissionPreview();
 }
 
@@ -646,12 +678,18 @@ function ensureSelectHasOption(selectId, value, label = null) {
     if (!exists) {
         const newOpt = document.createElement('option');
         newOpt.value = cleanVal;
-        newOpt.text = label && !label.includes('undefined') ? label : `${cleanVal} — Opção Específica`;
+        const isIbsCbsCatalog = selectId === 'em-cclasstrib' || selectId === 'em-cindop';
+        newOpt.text = label && !label.includes('undefined')
+            ? label
+            : (isIbsCbsCatalog ? `${cleanVal} — Fora da tabela em uso` : `${cleanVal} — Opção Específica`);
+        if (isIbsCbsCatalog) newOpt.dataset.outOfCatalog = '1';
         sel.appendChild(newOpt);
     }
     if (sel.value !== cleanVal) {
         sel.value = cleanVal;
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
     }
+    syncCatalogOutOfTableWarning();
 }
 
 async function populateNbsSelectFromCorrelacoes(correlacoes, preferredNbs = null, groupLabel = null) {
