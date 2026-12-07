@@ -172,9 +172,13 @@
   align-items: center;
 }
 
+.invoices-filter-bar .date-field-wrap {
+  width: 146px;
+  flex: 0 0 146px;
+}
+
 .invoices-filter-bar .datepicker {
-  width: 118px;
-  flex: 0 0 118px;
+  width: 100%;
 }
 
 .invoices-filter-bar .cs-wrap {
@@ -439,9 +443,10 @@
     width: 100%;
     justify-content: center;
   }
-  .invoices-filter-bar .datepicker {
+  .invoices-filter-bar .date-field-wrap {
     flex: 1 1 calc(50% - 6px);
     width: auto !important;
+    min-width: 132px;
   }
   .comp-toolbar {
     width: 100%;

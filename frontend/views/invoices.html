@@ -13,8 +13,18 @@
         </div>
       </div>
       <input type="hidden" id="filter-type" value="emitidas">
-      <input type="text" class="form-input datepicker" placeholder="Início" id="filter-start" value="01/01/2026" aria-label="Data inicial">
-      <input type="text" class="form-input datepicker" placeholder="Fim" id="filter-end" value="31/01/2026" aria-label="Data final">
+      <div class="date-field-wrap">
+        <input type="text" class="form-input datepicker" placeholder="Início (DD/MM/AAAA)" id="filter-start" value="" aria-label="Data inicial" inputmode="numeric" maxlength="10" autocomplete="off">
+        <button type="button" class="date-field-btn" tabindex="-1" aria-label="Abrir calendário da data inicial" title="Selecionar data inicial no calendário">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </button>
+      </div>
+      <div class="date-field-wrap">
+        <input type="text" class="form-input datepicker" placeholder="Fim (DD/MM/AAAA)" id="filter-end" value="" aria-label="Data final" inputmode="numeric" maxlength="10" autocomplete="off">
+        <button type="button" class="date-field-btn" tabindex="-1" aria-label="Abrir calendário da data final" title="Selecionar data final no calendário">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </button>
+      </div>
       <input type="search" class="form-input filter-field--search" id="filter-search" aria-label="Buscar notas por número, chave ou tomador" placeholder="Buscar nº, chave ou tomador..." oninput="App.debouncedInvoiceSearch()">
       <select class="form-input filter-field--compact" id="filter-status" aria-label="Filtrar notas por status" onchange="App.loadInvoices(1)" title="Filtrar por status da nota">
         <option value="">Todos status</option>

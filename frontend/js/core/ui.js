@@ -1007,3 +1007,165 @@ export async function viewDanfseModal(path, label = 'Visualizar DANFSe') {
         }
     }
 }
+
+/* --- PADRONIZAÇÃO GLOBAL DE CAMPOS DE DATA (CALENDÁRIO + DIGITAÇÃO DD/MM/AAAA) --- */
+
+function formatDateBrMask(raw) {
+    const digits = String(raw || '').replace(/\D/g, '').slice(0, 8);
+    if (digits.length <= 2) return digits;
+    if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+function parseBrDateValue(str) {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(str || '').trim());
+    if (!m) return null;
+    const dd = parseInt(m[1], 10);
+    const mm = parseInt(m[2], 10);
+    const yyyy = parseInt(m[3], 10);
+    if (mm < 1 || mm > 12 || dd < 1 || dd > 31 || yyyy < 1900 || yyyy > 2100) return null;
+    const dt = new Date(yyyy, mm - 1, dd);
+    if (dt.getFullYear() !== yyyy || dt.getMonth() !== mm - 1 || dt.getDate() !== dd) return null;
+    return dt;
+}
+
+function bindManualDateTyping(visibleInput, fpInstance, onValidChange) {
+    if (!visibleInput || visibleInput.dataset.dateMaskBound === '1') return;
+    visibleInput.dataset.dateMaskBound = '1';
+
+    visibleInput.addEventListener('input', () => {
+        const cur = visibleInput.value;
+        const masked = formatDateBrMask(cur);
+        if (masked !== cur) {
+            visibleInput.value = masked;
+        }
+    });
+
+    const commitManualValue = () => {
+        const txt = String(visibleInput.value || '').trim();
+        if (!txt) {
+            if (fpInstance) fpInstance.clear(true);
+            return;
+        }
+        const parsed = parseBrDateValue(txt);
+        if (parsed && fpInstance) {
+            fpInstance.setDate(parsed, false);
+            if (typeof onValidChange === 'function') onValidChange(parsed);
+        }
+    };
+
+    visibleInput.addEventListener('keydown', (evt) => {
+        if (evt.key === 'Enter') {
+            commitManualValue();
+            if (fpInstance) fpInstance.close();
+        }
+    });
+    visibleInput.addEventListener('blur', commitManualValue);
+}
+
+/**
+ * Inicializa um campo de data padronizado com calendário (Flatpickr PT-BR) + digitação manual DD/MM/AAAA.
+ * Compatível com navegadores modernos e WebKitGTK (Tauri Linux).
+ *
+ * @param {string|HTMLElement} inputOrId - ID do elemento ou referência direta ao <input>
+ * @param {Object} [options]
+ * @param {'br'|'iso'} [options.mode='br'] - 'br' mantém value em DD/MM/AAAA; 'iso' mantém value em YYYY-MM-DD exibindo DD/MM/AAAA
+ * @param {Function} [options.onChange] - Callback disparado ao selecionar ou confirmar uma data válida
+ * @returns {Object|null} Instância Flatpickr (se disponível)
+ */
+export function initDateField(inputOrId, options = {}) {
+    const el = typeof inputOrId === 'string' ? document.getElementById(inputOrId) : inputOrId;
+    if (!el) return null;
+
+    const mode = options.mode === 'iso' ? 'iso' : 'br';
+    const onChangeCb = typeof options.onChange === 'function' ? options.onChange : null;
+
+    if (el._flatpickr) {
+        return el._flatpickr;
+    }
+
+    let fp = null;
+    if (window.flatpickr) {
+        const baseConfig = {
+            locale: 'pt',
+            allowInput: true,
+            disableMobile: true,
+            clickOpens: true,
+            monthSelectorType: 'dropdown',
+            onChange: (selectedDates, dateStr, instance) => {
+                if (onChangeCb) onChangeCb(selectedDates, dateStr, instance);
+            },
+        };
+
+        if (mode === 'iso') {
+            fp = window.flatpickr(el, {
+                ...baseConfig,
+                dateFormat: 'Y-m-d',
+                altInput: true,
+                altFormat: 'd/m/Y',
+                altInputClass: 'form-input datepicker date-field-input',
+            });
+            if (fp?.altInput) {
+                fp.altInput.placeholder = el.getAttribute('placeholder') || 'DD/MM/AAAA';
+                fp.altInput.setAttribute('inputmode', 'numeric');
+                fp.altInput.setAttribute('maxlength', '10');
+                fp.altInput.setAttribute('autocomplete', 'off');
+                const aria = el.getAttribute('aria-label');
+                if (aria) fp.altInput.setAttribute('aria-label', aria);
+                bindManualDateTyping(fp.altInput, fp, (dt) => {
+                    if (onChangeCb) onChangeCb([dt], el.value, fp);
+                });
+            }
+        } else {
+            fp = window.flatpickr(el, {
+                ...baseConfig,
+                dateFormat: 'd/m/Y',
+            });
+            bindManualDateTyping(el, fp, (dt) => {
+                if (onChangeCb) onChangeCb([dt], el.value, fp);
+            });
+        }
+    } else {
+        bindManualDateTyping(el, null, null);
+    }
+
+    const wrap = el.closest('.date-field-wrap');
+    const triggerBtn = wrap ? wrap.querySelector('.date-field-btn') : null;
+    if (triggerBtn && triggerBtn.dataset.dateTriggerBound !== '1') {
+        triggerBtn.dataset.dateTriggerBound = '1';
+        triggerBtn.addEventListener('click', (evt) => {
+            evt.preventDefault();
+            evt.stopPropagation();
+            const inst = el._flatpickr;
+            if (inst) {
+                if (inst.isOpen) {
+                    inst.close();
+                } else {
+                    inst.open();
+                }
+            } else {
+                el.focus();
+            }
+        });
+    }
+
+    return fp;
+}
+
+/**
+ * Atualiza programaticamente o valor de um campo de data (sincronizando Flatpickr + altInput).
+ */
+export function setDateFieldValue(inputOrId, value, triggerChange = false) {
+    const el = typeof inputOrId === 'string' ? document.getElementById(inputOrId) : inputOrId;
+    if (!el) return;
+    const val = value == null ? '' : String(value).trim();
+    if (el._flatpickr) {
+        if (!val) {
+            el._flatpickr.clear(triggerChange);
+        } else {
+            el._flatpickr.setDate(val, triggerChange);
+        }
+    } else {
+        el.value = val;
+    }
+}

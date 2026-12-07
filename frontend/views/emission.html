@@ -547,8 +547,13 @@
               <input type="text" class="form-input" id="batch-edit-ctribnac" placeholder="Ex.: 010101">
             </div>
             <div class="form-group" style="margin-bottom:0;">
-              <label class="form-label">Competência</label>
-              <input type="date" class="form-input" id="batch-edit-competencia">
+              <label class="form-label" for="batch-edit-competencia">Competência</label>
+              <div class="date-field-wrap">
+                <input type="text" class="form-input datepicker" id="batch-edit-competencia" placeholder="DD/MM/AAAA" aria-label="Data de competência do item" inputmode="numeric" maxlength="10" autocomplete="off">
+                <button type="button" class="date-field-btn" tabindex="-1" aria-label="Abrir calendário da competência" title="Selecionar data no calendário">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </button>
+              </div>
             </div>
             <div class="form-group" style="margin-bottom:0;">
               <label class="form-label">Município Prestação (IBGE)</label>
@@ -620,7 +625,12 @@
           </div>
           <div class="form-group" style="margin-bottom:0;">
             <label class="form-label" for="lote-competencia">Data de Competência</label>
-            <input type="date" class="form-input" id="lote-competencia">
+            <div class="date-field-wrap">
+              <input type="text" class="form-input datepicker" id="lote-competencia" placeholder="DD/MM/AAAA" aria-label="Data de competência do lote" inputmode="numeric" maxlength="10" autocomplete="off">
+              <button type="button" class="date-field-btn" tabindex="-1" aria-label="Abrir calendário da competência do lote" title="Selecionar data no calendário">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+              </button>
+            </div>
           </div>
           <div class="form-group" style="margin-bottom:0;">
             <label class="form-label" for="lote-valor-override">Valor Padrão Opcional (R$)</label>

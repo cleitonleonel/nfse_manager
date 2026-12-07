@@ -1,6 +1,6 @@
 import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
-import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm, uiPrompt } from '../core/ui.js';
+import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm, uiPrompt, initDateField, setDateFieldValue } from '../core/ui.js';
 
 let activeBatchId = null;
 let cachedBatchItems = [];
@@ -22,6 +22,15 @@ export function switchLoteMode(mode = 'planilha') {
     if (btnRapido) {
         btnRapido.classList.toggle('active', !isPlanilha);
         btnRapido.setAttribute('aria-selected', !isPlanilha ? 'true' : 'false');
+    }
+    if (!isPlanilha) {
+        const compInput = document.getElementById('lote-competencia');
+        if (compInput) {
+            initDateField(compInput, { mode: 'iso' });
+            if (!compInput.value) {
+                setDateFieldValue(compInput, new Date().toISOString().slice(0, 10), false);
+            }
+        }
     }
 }
 
@@ -223,7 +232,8 @@ export function openBatchItemEditor(itemId) {
     document.getElementById('batch-edit-nome').value = p.nome_tomador || '';
     document.getElementById('batch-edit-valor').value = p.valor_servico ?? '';
     document.getElementById('batch-edit-ctribnac').value = p.c_trib_nac || '';
-    document.getElementById('batch-edit-competencia').value = (p.competencia || '').slice(0, 10);
+    initDateField('batch-edit-competencia', { mode: 'iso' });
+    setDateFieldValue('batch-edit-competencia', (p.competencia || '').slice(0, 10), false);
     document.getElementById('batch-edit-municipio').value = p.municipio_prestacao || '';
     document.getElementById('batch-edit-discriminacao').value = p.discriminacao || p.descricao_servico || '';
     document.getElementById('batch-item-editor').style.display = 'block';

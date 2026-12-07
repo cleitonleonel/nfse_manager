@@ -1,6 +1,6 @@
 import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
-import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm, uiPrompt, maskCnpj, maskCep, formatCnpj, formatCep, escapeAttr } from '../core/ui.js';
+import { showTaskToast, completeTaskToast, failTaskToast, uiAlert, uiConfirm, uiPrompt, maskCnpj, maskCep, formatCnpj, formatCep, escapeAttr, initDateField, setDateFieldValue } from '../core/ui.js';
 import { enhanceSelects } from '../core/custom-select.js';
 import { loadBatchImports } from './batch.js';
 
@@ -2125,8 +2125,11 @@ export function renderLoteTab() {
     }
 
     const compInput = document.getElementById('lote-competencia');
-    if (compInput && !compInput.value) {
-        compInput.value = new Date().toISOString().slice(0, 10);
+    if (compInput) {
+        initDateField(compInput, { mode: 'iso' });
+        if (!compInput.value) {
+            setDateFieldValue(compInput, new Date().toISOString().slice(0, 10), false);
+        }
     }
 
     const tbody = document.getElementById('lote-customers-tbody');

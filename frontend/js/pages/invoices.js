@@ -1,6 +1,6 @@
 import { api, authFetch } from '../core/api.js';
 import { state } from '../core/state.js';
-import { showTaskToast, setTaskProgress, completeTaskToast, failTaskToast, hideTaskToast, uiAlert, uiConfirm, uiPrompt, escapeAttr, renderInvoiceFileButtons, renderInvoiceSummaryCells } from '../core/ui.js';
+import { showTaskToast, setTaskProgress, completeTaskToast, failTaskToast, hideTaskToast, uiAlert, uiConfirm, uiPrompt, escapeAttr, renderInvoiceFileButtons, renderInvoiceSummaryCells, initDateField } from '../core/ui.js';
 import {
     getLocalMirrorState,
     chooseLocalMirrorDirectory,
@@ -252,6 +252,7 @@ export async function loadInvoices(page = null) {
     }
     syncClearInvoicesVisibility();
     syncCompMonthLabel();
+    initDatePickers();
 
     const typeEl = document.getElementById('filter-type');
     const type = typeEl ? typeEl.value : 'emitidas';
@@ -293,12 +294,12 @@ export async function loadInvoices(page = null) {
 
         if (loadedInvoicesCache.length === 0) {
             tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg><div class="empty-state-title">Nenhuma nota encontrada</div></div></td></tr>`;
+            loadCompetenciaReport();
             return;
         }
 
         tbody.innerHTML = loadedInvoicesCache.map(i => renderInvoiceRow(i, fmt)).join('');
         updateInvoiceSelectionBar();
-        initDatePickers();
         loadCompetenciaReport();
     } catch (e) {
         console.error('Erro ao carregar notas:', e);
@@ -306,20 +307,30 @@ export async function loadInvoices(page = null) {
 }
 
 function initDatePickers() {
-    const config = {
-        dateFormat: "d/m/Y",
-        allowInput: true,
-        locale: "pt",
-        disableMobile: true,
-        onChange: function() {
-            loadInvoices(1);
-        }
-    };
-    
-    if (window.flatpickr) {
-        flatpickr("#filter-start", config);
-        flatpickr("#filter-end", config);
+    const startEl = document.getElementById('filter-start');
+    const endEl = document.getElementById('filter-end');
+    if (!startEl && !endEl) return;
+
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const lastDay = String(new Date(yyyy, now.getMonth() + 1, 0).getDate()).padStart(2, '0');
+
+    if (startEl && !startEl.value.trim()) {
+        startEl.value = `01/${mm}/${yyyy}`;
     }
+    if (endEl && !endEl.value.trim()) {
+        endEl.value = `${lastDay}/${mm}/${yyyy}`;
+    }
+
+    initDateField('filter-start', {
+        mode: 'br',
+        onChange: () => loadInvoices(1),
+    });
+    initDateField('filter-end', {
+        mode: 'br',
+        onChange: () => loadInvoices(1),
+    });
 }
 
 function renderInvoiceRow(i, fmt) {
