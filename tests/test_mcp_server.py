@@ -504,3 +504,73 @@ def test_mcp_client_requires_credentials_when_unconfigured():
     client = NfseApiClient(settings, transport=httpx.ASGITransport(app=app))
     with pytest.raises(NfseApiError, match="Credenciais MCP não configuradas"):
         _run(client.get("/api/clients"))
+
+
+@pytest.mark.real_auth
+def test_mcp_v07_tools_regime_limit_draft_queue_and_security(mcp_env):
+    mcp_admin, _ = _make_mcp(mcp_env["admin_username"], mcp_env["password"])
+
+    # 1. Termômetro MEI / Simples Nacional
+    regime = _call_tool_json(mcp_admin, "get_regime_limit", {"client_id": mcp_env["cli_a_id"]})
+    assert isinstance(regime, dict)
+    assert "items" in regime
+
+    # 2. Salvar rascunho em produção, listar fila e conferir stats
+    draft = _call_tool_json(
+        mcp_admin,
+        "save_emission_draft",
+        {
+            "client_id": mcp_env["cli_a_id"],
+            "ambiente": "producao",
+            "tomador": {},
+            "servico": {"cTribNac": "010701", "descricao": "Consultoria MCP", "valor": 120.0},
+        },
+    )
+    assert draft["status"] == "draft"
+    assert draft["ambiente"] == "producao"
+    draft_id = draft["id"]
+
+    queue_list = _call_tool_json(
+        mcp_admin,
+        "list_emission_drafts_and_queue",
+        {"client_id": mcp_env["cli_a_id"], "status": "draft"},
+    )
+    assert any(item["id"] == draft_id for item in queue_list.get("items", []))
+
+    stats = _call_tool_json(mcp_admin, "get_emission_queue_stats", {"client_id": mcp_env["cli_a_id"]})
+    assert stats.get("draft", 0) >= 1
+
+    # 3. Pacote do Contador por e-mail exige confirmar_envio=True
+    with pytest.raises(Exception, match="Confirmação explícita obrigatória"):
+        _call_tool_json(
+            mcp_admin,
+            "email_accountant_package",
+            {
+                "competencia": "2026-12",
+                "destinatario": "contador@escritorio.com.br",
+                "client_id": mcp_env["cli_a_id"],
+                "confirmar_envio": False,
+            },
+        )
+
+    # 4. retry_emission_queue_item bloqueado por padrão (allow_emission=False)
+    with pytest.raises(Exception, match="bloqueada por padrão"):
+        _call_tool_json(
+            mcp_admin,
+            "retry_emission_queue_item",
+            {"queue_id": draft_id, "confirmar_emissao": True},
+        )
+
+    # 5. retry_emission_queue_item em rascunho de produção bloqueado quando só homologação está liberada
+    mcp_homolog, _ = _make_mcp(
+        mcp_env["admin_username"],
+        mcp_env["password"],
+        allow_emission=True,
+        allow_production_emission=False,
+    )
+    with pytest.raises(Exception, match="PRODUÇÃO está bloqueada"):
+        _call_tool_json(
+            mcp_homolog,
+            "retry_emission_queue_item",
+            {"queue_id": draft_id, "confirmar_emissao": True},
+        )

@@ -878,4 +878,127 @@ def create_mcp_server(
         )
         return await api.post(f"/api/recurring-batches/{tid}/emit", json_body=body)
 
+    # -------------------------------------------------------------------------
+    # 7. Termômetro MEI/Simples, Pacote do Contador e Fila de Rascunhos (v0.7+)
+    # -------------------------------------------------------------------------
+
+    @mcp.tool()
+    async def get_regime_limit(
+        client_id: Optional[int] = None,
+        ano: Optional[int] = None,
+        date_mode: str = "emissao",
+    ) -> Dict[str, Any]:
+        """Consulta o Termômetro de faturamento anual vs. teto legal do MEI (R$ 81k) e sublimite do Simples Nacional."""
+        return await api.get(
+            "/api/analytics/regime-limit",
+            params={"client_id": client_id, "ano": ano, "date_mode": date_mode},
+        )
+
+    @mcp.tool()
+    async def email_accountant_package(
+        competencia: str,
+        destinatario: str,
+        client_id: Optional[int] = None,
+        mensagem_opcional: Optional[str] = None,
+        confirmar_envio: bool = False,
+    ) -> Dict[str, Any]:
+        """Gera o Pacote Mensal do Contador (.zip com XMLs, PDFs e conferência) e envia por e-mail. Exige `confirmar_envio=True`."""
+        assert_sync_allowed(cfg, "email_accountant_package")
+        if not confirmar_envio:
+            raise McpSecurityError(
+                "Confirmação explícita obrigatória para 'email_accountant_package'. "
+                "Informe confirmar_envio=True após validar o destinatário e a competência."
+            )
+        body = _strip_none(
+            {
+                "competencia": competencia,
+                "destinatario": destinatario,
+                "client_id": client_id,
+                "mensagem_opcional": mensagem_opcional,
+            }
+        )
+        return await api.post("/api/reports/accountant-package/email", json_body=body)
+
+    @mcp.tool()
+    async def list_emission_drafts_and_queue(
+        client_id: Optional[int] = None,
+        status: Optional[str] = None,
+        channel: Optional[str] = None,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """Lista rascunhos e itens na fila de reenvio automático (`status`: active|draft|pending_retry|failed_permanent|sent; `channel`: adn|portal_mei)."""
+        return await api.get(
+            "/api/emission-queue",
+            params={
+                "client_id": client_id,
+                "status": status,
+                "channel": channel,
+                "limit": max(1, min(limit, 200)),
+            },
+        )
+
+    @mcp.tool()
+    async def get_emission_queue_stats(client_id: Optional[int] = None) -> Dict[str, Any]:
+        """Retorna contadores por status (rascunhos, aguardando reenvio, falhas permanentes e enviadas) da fila de emissão."""
+        return await api.get("/api/emission-queue/stats", params={"client_id": client_id})
+
+    @mcp.tool()
+    async def save_emission_draft(
+        client_id: int,
+        servico: Dict[str, Any],
+        tomador: Optional[Dict[str, Any]] = None,
+        ambiente: str = "homologacao",
+        data_competencia: Optional[str] = None,
+        serie_dps: str = "900",
+        tributacao: Optional[Dict[str, Any]] = None,
+        customer_id: Optional[int] = None,
+        service_item_id: Optional[int] = None,
+        idempotency_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Salva um rascunho de emissão individual na fila sem reservar numeração DPS nem transmitir."""
+        assert_sync_allowed(cfg, "save_emission_draft")
+        amb = normalize_ambiente(ambiente)
+        body = _strip_none(
+            {
+                "client_id": int(client_id),
+                "ambiente": amb,
+                "tomador": tomador or {},
+                "servico": servico,
+                "tributacao": tributacao,
+                "data_competencia": data_competencia,
+                "serie_dps": serie_dps,
+                "customer_id": customer_id,
+                "service_item_id": service_item_id,
+                "idempotency_key": idempotency_key,
+                "transmitir": False,
+            }
+        )
+        return await api.post("/api/emission-queue/drafts", json_body=body)
+
+    @mcp.tool()
+    async def retry_emission_queue_item(
+        queue_id: int,
+        confirmar_emissao: bool = False,
+    ) -> Dict[str, Any]:
+        """Dispara a transmissão/reconciliação imediata de um rascunho ou item da fila. Exige travas de emissão e `confirmar_emissao=True`."""
+        qid = int(queue_id)
+        # Pré-checagem fail-closed antes de qualquer chamada HTTP ao backend
+        assert_emission_allowed(
+            cfg,
+            "retry_emission_queue_item",
+            ambiente="homologacao",
+            confirmar=confirmar_emissao,
+            confirm_param_name="confirmar_emissao",
+        )
+        item = await api.get(f"/api/emission-queue/{qid}")
+        target_amb = (item.get("ambiente") if isinstance(item, dict) else None) or "producao"
+        assert_emission_allowed(
+            cfg,
+            "retry_emission_queue_item",
+            ambiente=target_amb,
+            confirmar=confirmar_emissao,
+            confirm_param_name="confirmar_emissao",
+        )
+        return await api.post(f"/api/emission-queue/{qid}/retry", json_body={})
+
     return mcp

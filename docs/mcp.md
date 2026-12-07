@@ -130,8 +130,8 @@ Exemplo compatível com **Antigravity**, **Claude Desktop**, **Cursor** ou **VS 
 | :--- | :--- |
 | **Sistema & Auditoria** | `get_system_status`, `get_audit_logs` |
 | **Empresas & Cadastros** | `list_clients`, `get_certificate_alerts`, `list_customers`, `list_service_items`, `lookup_cnpj`, `lookup_cep` |
-| **Notas & Relatórios** | `list_invoices`, `get_dashboard_stats`, `get_dashboard_chart`, `get_clients_ranking`, `get_competencia_report`, `export_period_report_json` |
+| **Notas & Relatórios** | `list_invoices`, `get_dashboard_stats`, `get_dashboard_chart`, `get_clients_ranking`, `get_regime_limit`, `get_competencia_report`, `export_period_report_json`, `email_accountant_package` *(exige `confirmar_envio=True`)* |
 | **Catálogos RFB & ADN** | `get_catalogs_status`, `search_services_ctribnac`, `search_nbs`, `search_cclasstrib`, `list_cst_and_indop`, `get_simples_nacional_catalog`, `get_municipal_params` |
 | **Cálculos Tributários** | `calculate_taxes`, `calculate_simples_nacional`, `validate_ibscbs` |
-| **Sincronização & Fila** | `sync_client_invoices`, `sync_adn_cofre`, `get_task_status`, `sync_official_catalogs`, `list_emission_queue`, `query_queue_invoice`, `retry_emission_queue` |
-| **Emissão ADN v1.01** | `preview_dps` *(dry-run sempre liberado)*, `emit_dps`, `cancel_nfse`, `substitute_nfse`, `list_recurring_batches`, `emit_recurring_batch` |
+| **Sincronização & Fila** | `sync_client_invoices`, `sync_adn_cofre`, `get_task_status`, `sync_official_catalogs`, `list_emission_queue`, `query_queue_invoice`, `retry_emission_queue`, `list_emission_drafts_and_queue`, `get_emission_queue_stats`, `save_emission_draft`, `retry_emission_queue_item` |
+| **Emissão & Cancelamento (ADN / Portal MEI)** | `preview_dps` *(dry-run sempre liberado)*, `emit_dps`, `cancel_nfse`, `substitute_nfse`, `list_recurring_batches`, `emit_recurring_batch` |
