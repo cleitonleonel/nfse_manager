@@ -99,8 +99,9 @@ Antes de gerar ou transmitir uma DPS, o validador verifica as regras da Nota Té
 
 1. **Chave de Acesso e CNPJ Alfanuméricos (NT 009 — Fase 1):**
    - Todo o pipeline de emissão, lote, fila de reenvio, cancelamento, substituição e sincronização do Cofre ADN (`pynfse` + `AdnService`) aceita **CNPJs alfanuméricos** (14 caracteres) e **chaves de acesso `v1.02` com letras** (50 caracteres) sem truncamento ou perda de reconciliação.
-2. **Aviso não-bloqueante *"Fora da tabela em uso"*:**
-   - Na tela de **Emissão**, se um serviço recorrente ou rascunho salvo possuir um `cClassTrib` ou `cIndOp` que não consta na tabela oficial vigente para a competência selecionada, o seletor exibe explicitamente `Fora da tabela em uso` e a prévia tributária destaca um alerta contextual **sem bloquear a emissão**.
+2. **Vigência da Tabela IBS/CBS por Ambiente e Aviso *"Fora da tabela em uso"*:**
+   - Em **Sistema → Catálogos & Backup** (`GET/PUT /api/catalogs/env-policy`), administradores podem fixar separadamente a vigência da tabela IBS/CBS (`cClassTrib` e `cIndOp`) usada em **Produção** e em **Homologação** (ou manter `auto` pela competência da nota).
+   - Na tela de **Emissão**, se um serviço recorrente ou rascunho salvo possuir um `cClassTrib` ou `cIndOp` que não consta na tabela oficial vigente para o ambiente/competência selecionados, o seletor exibe explicitamente `Fora da tabela em uso` e a prévia tributária destaca um alerta contextual **sem bloquear a emissão**.
 3. **Emissão, Lote e Cancelamento MEI via Portal Nacional (sem Certificado A1):**
    - Empresas MEI (ou prestadores com login/senha do Portal Nacional e sem `.pfx`) podem emitir individualmente, processar lotes e cancelar notas diretamente pelo Portal Nacional em **Produção**, com download automático do XML e do DANFSe PDF.
 4. **Validação Cruzada contra a Calculadora RTC Oficial da RFB (`V0074`):**

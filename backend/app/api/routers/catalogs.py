@@ -5,18 +5,93 @@ Delega as consultas à camada `AdnService` (que consome o pacote `pynfse.adn`).
 
 from __future__ import annotations
 
-from typing import Optional
+import re
+from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.routers.auth import get_current_user, require_admin_user
 from app.database import get_db
-from app.models import User
+from app.models import SystemSetting, User
 from app.services.adn_service import AdnService
 from app.services.audit_service import AuditService, get_client_ip
 
 router = APIRouter(prefix="/api/catalogs", tags=["catalogs"], dependencies=[Depends(get_current_user)])
+
+CATALOG_POLICY_KEY_PROD = "catalog_ibscbs_version_producao"
+CATALOG_POLICY_KEY_HOMOLOG = "catalog_ibscbs_version_homologacao"
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+class CatalogEnvPolicyUpdate(BaseModel):
+    producao: Optional[str] = None
+    homologacao: Optional[str] = None
+
+
+def _normalize_policy_value(val: Optional[str]) -> str:
+    raw = (val or "auto").strip().lower()
+    if raw in ("", "auto", "latest", "ultima"):
+        return "auto"
+    if not _ISO_DATE_RE.match(raw):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Versão/vigência inválida: '{val}'. Use 'auto' ou data 'AAAA-MM-DD'.",
+        )
+    return raw
+
+
+def _list_available_vigencias() -> List[Dict[str, str]]:
+    """Coleta datas de vigência disponíveis nos catálogos IBS/CBS carregados."""
+    dates: set[str] = set()
+    for item in AdnService.listar_cclasstrib(apenas_nfse=True) or []:
+        for k in ("inicio_vigencia", "data_inicio_vigencia", "dIniVig"):
+            v = str(item.get(k) or "").strip()[:10]
+            if _ISO_DATE_RE.match(v):
+                dates.add(v)
+    for item in AdnService.listar_indop() or []:
+        for k in ("inicio_vigencia", "data_inicio_vigencia", "dIniVig"):
+            v = str(item.get(k) or "").strip()[:10]
+            if _ISO_DATE_RE.match(v):
+                dates.add(v)
+    # Garante visibilidade dos marcos oficiais da base V0074 (vigência dupla 06/12 e 07/12/2026)
+    dates.update({"2026-12-06", "2026-12-07"})
+    ordered = sorted(dates, reverse=True)
+    options: List[Dict[str, str]] = [
+        {"value": "auto", "label": "Automática — vigente na competência da nota (recomendado)"}
+    ]
+    for idx, d in enumerate(ordered):
+        suffix = " (última)" if idx == 0 else ""
+        options.append({"value": d, "label": f"Tabela vigente em {d}{suffix}"})
+    return options
+
+
+def _get_env_catalog_policy(db: Session) -> Dict[str, str]:
+    rows = (
+        db.query(SystemSetting)
+        .filter(SystemSetting.key.in_([CATALOG_POLICY_KEY_PROD, CATALOG_POLICY_KEY_HOMOLOG]))
+        .all()
+    )
+    kv = {r.key: (r.value or "auto").strip() for r in rows}
+    return {
+        "producao": kv.get(CATALOG_POLICY_KEY_PROD) or "auto",
+        "homologacao": kv.get(CATALOG_POLICY_KEY_HOMOLOG) or "auto",
+    }
+
+
+def _resolve_effective_competencia(
+    db: Session,
+    data_competencia: Optional[str],
+    ambiente: Optional[str],
+) -> Optional[str]:
+    amb = (ambiente or "").strip().lower()
+    if amb in ("producao", "homologacao"):
+        policy = _get_env_catalog_policy(db)
+        pinned = policy.get(amb, "auto")
+        if pinned and pinned != "auto":
+            return pinned
+    return data_competencia
 
 
 @router.get("/cst")
@@ -34,14 +109,17 @@ def get_cclasstrib_table(
     apenas_anexo_viii: bool = Query(False, description="Retornar apenas os códigos presentes no Anexo VIII da NFS-e"),
     q: Optional[str] = Query(None, description="Busca textual por código ou descrição"),
     data_competencia: Optional[str] = Query(None, description="Filtrar por vigência na data AAAA-MM-DD"),
+    ambiente: Optional[str] = Query(None, description="producao | homologacao (aplica vigência fixada do ambiente)"),
+    db: Session = Depends(get_db),
 ):
     """Lista e filtra a tabela oficial de códigos cClassTrib da Reforma Tributária."""
+    eff_comp = _resolve_effective_competencia(db, data_competencia, ambiente)
     return AdnService.listar_cclasstrib(
         cst=cst,
         apenas_nfse=apenas_nfse,
         apenas_anexo_viii=apenas_anexo_viii,
         q=q,
-        data_competencia=data_competencia,
+        data_competencia=eff_comp,
     )
 
 
@@ -91,9 +169,12 @@ def get_correlacoes_anexo_viii(
     c_class_trib: Optional[str] = Query(None, description="Filtrar pelo código cClassTrib (ex: 000001, 200029)"),
     indop: Optional[str] = Query(None, description="Filtrar pelo código cIndOp (ex: 100301)"),
     data_competencia: Optional[str] = Query(None, description="Filtrar por vigência na data AAAA-MM-DD"),
+    ambiente: Optional[str] = Query(None, description="producao | homologacao"),
     limite: int = Query(100, ge=1, le=2000),
+    db: Session = Depends(get_db),
 ):
     """Busca na matriz oficial do Anexo VIII / Calculadora RFB (correlações LC 116, NBS, INDOP e cClassTrib)."""
+    eff_comp = _resolve_effective_competencia(db, data_competencia, ambiente)
     return AdnService.buscar_correlacoes(
         q=q,
         item_lc116=item_lc116,
@@ -101,7 +182,7 @@ def get_correlacoes_anexo_viii(
         c_nbs=c_nbs,
         c_class_trib=c_class_trib,
         indop=indop,
-        data_competencia=data_competencia,
+        data_competencia=eff_comp,
         limite=limite,
     )
 
@@ -109,9 +190,12 @@ def get_correlacoes_anexo_viii(
 @router.get("/indop")
 def get_indop_table(
     data_competencia: Optional[str] = Query(None, description="Filtrar por vigência na data AAAA-MM-DD"),
+    ambiente: Optional[str] = Query(None, description="producao | homologacao"),
+    db: Session = Depends(get_db),
 ):
     """Lista a tabela de Códigos Indicadores de Operação (cIndOp) e regras de local de incidência IBS/CBS."""
-    return AdnService.listar_indop(data_competencia=data_competencia)
+    eff_comp = _resolve_effective_competencia(db, data_competencia, ambiente)
+    return AdnService.listar_indop(data_competencia=eff_comp)
 
 
 @router.get("/atividades-simples")
@@ -177,6 +261,63 @@ def get_catalogs_status(
 ):
     """Retorna metadados, versão oficial vigente (RFB / Anexos VII e VIII), diretório ativo e totais dos catálogos."""
     return AdnService.obter_status_catalogos(check_remote=check_remote)
+
+
+@router.get("/env-policy")
+def get_catalog_env_policy(db: Session = Depends(get_db)):
+    """Retorna a versão/vigência da tabela IBS/CBS selecionada para Produção e Homologação."""
+    policy = _get_env_catalog_policy(db)
+    status = AdnService.obter_status_catalogos(check_remote=False)
+    return {
+        "producao": policy["producao"],
+        "homologacao": policy["homologacao"],
+        "versao_db": status.get("versao_db") if isinstance(status, dict) else None,
+        "opcoes": _list_available_vigencias(),
+    }
+
+
+@router.put("/env-policy")
+def update_catalog_env_policy(
+    req: CatalogEnvPolicyUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    _admin: User = Depends(require_admin_user),
+):
+    """Define a versão/vigência da tabela IBS/CBS separadamente para Produção e Homologação (somente admin)."""
+    updates: Dict[str, str] = {}
+    if req.producao is not None:
+        updates[CATALOG_POLICY_KEY_PROD] = _normalize_policy_value(req.producao)
+    if req.homologacao is not None:
+        updates[CATALOG_POLICY_KEY_HOMOLOG] = _normalize_policy_value(req.homologacao)
+
+    for key, value in updates.items():
+        row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
+        if row:
+            row.value = value
+        else:
+            db.add(SystemSetting(key=key, value=value))
+    db.commit()
+
+    policy = _get_env_catalog_policy(db)
+    AuditService.record(
+        db,
+        action="system.catalogs_env_policy",
+        entity_type="catalog",
+        current_user=_admin,
+        summary=(
+            f"Política de tabela IBS/CBS atualizada "
+            f"(Produção={policy['producao']}, Homologação={policy['homologacao']})."
+        ),
+        details=policy,
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=True,
+    )
+    return {
+        "producao": policy["producao"],
+        "homologacao": policy["homologacao"],
+        "opcoes": _list_available_vigencias(),
+    }
 
 
 @router.post("/sync")

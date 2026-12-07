@@ -251,11 +251,12 @@ function getEmissionCompetenciaIso() {
 
 async function loadCatalogOptions() {
     const compIso = getEmissionCompetenciaIso();
+    const ambienteAtual = document.getElementById('em-ambiente')?.value || (isSelectedClientPortalMode() ? 'producao' : (getSelectedClient()?.ambiente_padrao || 'homologacao'));
     try {
         const [servicos, indops, cclasstribs] = await Promise.all([
             api('/catalogs/servicos?limite=500').catch(() => []),
-            api(`/catalogs/indop?data_competencia=${encodeURIComponent(compIso)}`).catch(() => []),
-            api(`/catalogs/cclasstrib?apenas_nfse=true&data_competencia=${encodeURIComponent(compIso)}`).catch(() => []),
+            api(`/catalogs/indop?data_competencia=${encodeURIComponent(compIso)}&ambiente=${encodeURIComponent(ambienteAtual)}`).catch(() => []),
+            api(`/catalogs/cclasstrib?apenas_nfse=true&data_competencia=${encodeURIComponent(compIso)}&ambiente=${encodeURIComponent(ambienteAtual)}`).catch(() => []),
         ]);
         catalogServicos = servicos || [];
         catalogIndOps = indops || [];
