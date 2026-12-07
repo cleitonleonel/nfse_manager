@@ -2,6 +2,67 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.7.2  (Data: 2026-12-07 12:19:26)
+Base anterior: v0.7.1 (tag: v0.7.1)
+Commits incluidos: 9 | Arquivos pendentes no workspace: 1
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Emissão, lote e cancelamento MEI via Portal Nacional (sem A1) validados em produção; suporte NT 009 a CNPJ e chaves alfanuméricas; seletor de vigência IBS/CBS por ambiente e aviso não-bloqueante 'Fora da tabela em uso'; 6 novas tools MCP; resiliência HTTP 429; auditoria cruzada RFB (V0074) e Radar Normativo de NTs
+
+Resumo git (v0.7.1..HEAD): 24 files changed, 1970 insertions(+), 188 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Novas Funcionalidades (6):
+      - [dc8df98] (2026-12-07) feat: adiciona seletor de vigência da tabela IBS/CBS independente para Produção e Homologação — cleiton
+      - [65e8472] (2026-12-07) feat: adiciona Radar Normativo de NTs (scripts/nt_radar.py) com mapa de impacto e prompt pronto para IA — cleiton
+      - [ee3b2dc] (2026-12-07) feat: exibe aviso não-bloqueante 'Fora da tabela em uso' para códigos IBS/CBS na emissão e atualiza docs — cleiton
+      - [011e114] (2026-12-07) feat: prepara nfse_manager para CNPJ e chave de acesso alfanuméricos da NT 009 (Fase 1) — cleiton
+      - [91ea0e1] (2026-12-07) feat: expõe Termômetro MEI/Simples, Pacote do Contador e fila de rascunhos no servidor MCP e atualiza docs — cleiton
+      - [af06205] (2026-12-07) feat: integra cancelamento e lote via Portal Nacional (MEI sem A1), resiliência HTTP 429 e correções de emissão — cleiton
+  * Testes e Qualidade (1):
+      - [ad65cbf] (2026-12-07) test: adiciona script de validação cruzada centavo-a-centavo contra a API oficial RTC da RFB — cleiton
+  * Melhorias Gerais (2):
+      - [79cb098] (2026-12-07) chore: sincroniza poetry.lock com pynfse 36e54d1 (XSD alfanumérico NT 009) — cleiton
+      - [0725c72] (2026-12-07) chore: sincroniza poetry.lock com pynfse 7b375c7 (NT 009 Fase 1) — cleiton
+
+[ALTERACOES LOCAIS DETECTADAS NO WORKSPACE]
+  - [??] .cache/
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [Raiz & Configuração] (3 arquivos)
+      A (novo)   .cache/
+      M          mcp_server/server.py
+      M          poetry.lock
+  [Backend (API, Serviços & Banco)] (7 arquivos)
+      M          backend/app/api/routers/catalogs.py
+      M          backend/app/api/routers/emission.py
+      M          backend/app/api/routers/reports.py
+      M          backend/app/schemas.py
+      M          backend/app/services/adn_service.py
+      M          backend/app/services/batch_emission/processor.py
+      M          backend/app/services/emission_queue_service.py
+  [Documentação] (2 arquivos)
+      M          docs/mcp.md
+      M          docs/reforma-tributaria-adn.md
+  [Frontend SPA] (8 arquivos)
+      M          frontend/js/main.js
+      M          frontend/js/pages/about.js
+      M          frontend/js/pages/batch.js
+      M          frontend/js/pages/clients.js
+      M          frontend/js/pages/emission.js
+      M          frontend/js/pages/invoices.js
+      M          frontend/views/about.html
+      M          frontend/views/emission.html
+  [CI/CD & Automação] (2 arquivos)
+      A          scripts/audit_rtc_cross_check.py
+      A          scripts/nt_radar.py
+  [Testes Automatizados] (3 arquivos)
+      A          tests/test_catalog_env_policy.py
+      M          tests/test_mcp_server.py
+      M          tests/test_portal_nacional_emission.py
+
+================================================================================
 VERSAO v0.7.1  (Data: 2026-12-03 18:12:25)
 Base anterior: v0.7.0 (tag: v0.7.0)
 Commits incluidos: 2 | Arquivos pendentes no workspace: 0

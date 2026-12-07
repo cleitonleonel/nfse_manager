@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.7.2 (2026-12-07)
+
+Comparativo a partir de `v0.7.1`.
+
+### Destaques
+
+Emissão, lote e cancelamento MEI via Portal Nacional (sem A1) validados em produção; suporte NT 009 a CNPJ e chaves alfanuméricas; seletor de vigência IBS/CBS por ambiente e aviso não-bloqueante 'Fora da tabela em uso'; 6 novas tools MCP; resiliência HTTP 429; auditoria cruzada RFB (V0074) e Radar Normativo de NTs
+
+### Novas Funcionalidades
+
+- `dc8df98` feat: adiciona seletor de vigência da tabela IBS/CBS independente para Produção e Homologação (cleiton)
+- `65e8472` feat: adiciona Radar Normativo de NTs (scripts/nt_radar.py) com mapa de impacto e prompt pronto para IA (cleiton)
+- `ee3b2dc` feat: exibe aviso não-bloqueante 'Fora da tabela em uso' para códigos IBS/CBS na emissão e atualiza docs (cleiton)
+- `011e114` feat: prepara nfse_manager para CNPJ e chave de acesso alfanuméricos da NT 009 (Fase 1) (cleiton)
+- `91ea0e1` feat: expõe Termômetro MEI/Simples, Pacote do Contador e fila de rascunhos no servidor MCP e atualiza docs (cleiton)
+- `af06205` feat: integra cancelamento e lote via Portal Nacional (MEI sem A1), resiliência HTTP 429 e correções de emissão (cleiton)
+
+### Testes e Qualidade
+
+- `ad65cbf` test: adiciona script de validação cruzada centavo-a-centavo contra a API oficial RTC da RFB (cleiton)
+
+### Melhorias Gerais
+
+- `79cb098` chore: sincroniza poetry.lock com pynfse 36e54d1 (XSD alfanumérico NT 009) (cleiton)
+- `0725c72` chore: sincroniza poetry.lock com pynfse 7b375c7 (NT 009 Fase 1) (cleiton)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 3 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 7 arquivo(s)
+- **Documentação**: 2 arquivo(s)
+- **Frontend SPA**: 8 arquivo(s)
+- **CI/CD & Automação**: 2 arquivo(s)
+- **Testes Automatizados**: 3 arquivo(s)
+
 ## v0.7.1 (2026-12-03)
 
 Comparativo a partir de `v0.7.0`.
