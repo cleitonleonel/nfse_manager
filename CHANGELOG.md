@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.7.4 (2026-12-07)
+
+Comparativo a partir de `v0.7.2`.
+
+### Destaques
+
+Padronização de todos os campos de data (Notas Fiscais e Emissão em Lote) com seletor de calendário PT-BR interativo + digitação manual mascarada DD/MM/AAAA compatível com Dark/Light e Tauri WebKitGTK; corrige inicialização do datepicker quando o período filtrado retorna 0 notas.
+
+### Novas Funcionalidades
+
+- `de20ac6` feat: padroniza campos de data com seletor de calendário PT-BR e digitação DD/MM/AAAA em Notas Fiscais e Emissão em Lote (cleiton)
+
+### Correções e Estabilidade
+
+- `7e06a70` fix: corrige alinhamento e consistência visual dos botões secundários na Emissão, Notas e Sistema (cleiton)
+- `f4cb2bb` fix: permite reenvio da fila de contingência legada via Portal Nacional para MEI sem Certificado A1 (cleiton)
+
+### Infraestrutura, Build e CI/CD
+
+- `eb56253` chore: publica release v0.7.3 — Reenvio da fila legada via Portal Nacional para MEI sem A1, padroniza... (cleiton)
+
+### Documentação
+
+- `4fe8138` docs: atualiza screenshots reais da interface e adiciona guia prático MEI (Portal Nacional) vs ADN (Certificado A1) (cleiton)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 5 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 1 arquivo(s)
+- **Documentação**: 7 arquivo(s)
+- **Frontend SPA**: 10 arquivo(s)
+- **Testes Automatizados**: 1 arquivo(s)
+- **Desktop Tauri & Empacotamento**: 4 arquivo(s)
+
 ## v0.7.3 (2026-12-07)
 
 Comparativo a partir de `v0.7.2`.

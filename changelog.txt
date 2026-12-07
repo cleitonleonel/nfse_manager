@@ -2,6 +2,64 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.7.4  (Data: 2026-12-07 13:31:23)
+Base anterior: v0.7.3 (tag: v0.7.2)
+Commits incluidos: 5 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Padronização de todos os campos de data (Notas Fiscais e Emissão em Lote) com seletor de calendário PT-BR interativo + digitação manual mascarada DD/MM/AAAA compatível com Dark/Light e Tauri WebKitGTK; corrige inicialização do datepicker quando o período filtrado retorna 0 notas.
+
+Resumo git (v0.7.2..HEAD): 28 files changed, 725 insertions(+), 55 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Novas Funcionalidades (1):
+      - [de20ac6] (2026-12-07) feat: padroniza campos de data com seletor de calendário PT-BR e digitação DD/MM/AAAA em Notas Fiscais e Emissão em Lote — cleiton
+  * Correções e Estabilidade (2):
+      - [7e06a70] (2026-12-07) fix: corrige alinhamento e consistência visual dos botões secundários na Emissão, Notas e Sistema — cleiton
+      - [f4cb2bb] (2026-12-07) fix: permite reenvio da fila de contingência legada via Portal Nacional para MEI sem Certificado A1 — cleiton
+  * Infraestrutura, Build e CI/CD (1):
+      - [eb56253] (2026-12-07) chore: publica release v0.7.3 — Reenvio da fila legada via Portal Nacional para MEI sem A1, padroniza... — cleiton
+  * Documentação (1):
+      - [4fe8138] (2026-12-07) docs: atualiza screenshots reais da interface e adiciona guia prático MEI (Portal Nacional) vs ADN (Certificado A1) — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [Raiz & Configuração] (5 arquivos)
+      M          CHANGELOG.md
+      M          README.md
+      M          changelog.txt
+      M          mkdocs.yml
+      M          pyproject.toml
+  [Backend (API, Serviços & Banco)] (1 arquivos)
+      M          backend/app/services/adn_service.py
+  [Documentação] (7 arquivos)
+      M          docs/assets/screenshots/02-dashboard-dark.png
+      M          docs/assets/screenshots/03-dashboard-light.png
+      M          docs/assets/screenshots/04-notas-competencia.png
+      M          docs/assets/screenshots/05-emissao-adn-ibscbs.png
+      M          docs/assets/screenshots/07-clientes.png
+      M          docs/assets/screenshots/08-sistema-catalogos-backup.png
+      A          docs/guia-emissao-mei-e-adn.md
+  [Frontend SPA] (10 arquivos)
+      M          frontend/css/pages/dashboard.css
+      M          frontend/css/pages/emission.css
+      M          frontend/css/style.css
+      M          frontend/js/core/ui.js
+      M          frontend/js/pages/batch.js
+      M          frontend/js/pages/emission.js
+      M          frontend/js/pages/invoices.js
+      M          frontend/views/about.html
+      M          frontend/views/emission.html
+      M          frontend/views/invoices.html
+  [Testes Automatizados] (1 arquivos)
+      M          tests/test_portal_nacional_emission.py
+  [Desktop Tauri & Empacotamento] (4 arquivos)
+      M          ui/package-lock.json
+      M          ui/package.json
+      M          ui/src-tauri/Cargo.toml
+      M          ui/src-tauri/tauri.conf.json
+
+================================================================================
 VERSAO v0.7.3  (Data: 2026-12-07 13:04:57)
 Base anterior: v0.7.2 (tag: v0.7.2)
 Commits incluidos: 3 | Arquivos pendentes no workspace: 0
