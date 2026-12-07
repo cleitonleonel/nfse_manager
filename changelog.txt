@@ -2,6 +2,46 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.7.3  (Data: 2026-12-07 13:04:57)
+Base anterior: v0.7.2 (tag: v0.7.2)
+Commits incluidos: 3 | Arquivos pendentes no workspace: 0
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Reenvio da fila legada via Portal Nacional para MEI sem A1, padronização visual dos botões secundários auditada (42/42 Visual QA), novos screenshots oficiais e guia prático MEI (Portal) vs ADN (Certificado A1)
+
+Resumo git (v0.7.2..HEAD): 15 files changed, 320 insertions(+), 12 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Correções e Estabilidade (2):
+      - [7e06a70] (2026-12-07) fix: corrige alinhamento e consistência visual dos botões secundários na Emissão, Notas e Sistema — cleiton
+      - [f4cb2bb] (2026-12-07) fix: permite reenvio da fila de contingência legada via Portal Nacional para MEI sem Certificado A1 — cleiton
+  * Documentação (1):
+      - [4fe8138] (2026-12-07) docs: atualiza screenshots reais da interface e adiciona guia prático MEI (Portal Nacional) vs ADN (Certificado A1) — cleiton
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [Raiz & Configuração] (2 arquivos)
+      M          README.md
+      M          mkdocs.yml
+  [Backend (API, Serviços & Banco)] (1 arquivos)
+      M          backend/app/services/adn_service.py
+  [Documentação] (7 arquivos)
+      M          docs/assets/screenshots/02-dashboard-dark.png
+      M          docs/assets/screenshots/03-dashboard-light.png
+      M          docs/assets/screenshots/04-notas-competencia.png
+      M          docs/assets/screenshots/05-emissao-adn-ibscbs.png
+      M          docs/assets/screenshots/07-clientes.png
+      M          docs/assets/screenshots/08-sistema-catalogos-backup.png
+      A          docs/guia-emissao-mei-e-adn.md
+  [Frontend SPA] (4 arquivos)
+      M          frontend/css/pages/emission.css
+      M          frontend/views/about.html
+      M          frontend/views/emission.html
+      M          frontend/views/invoices.html
+  [Testes Automatizados] (1 arquivos)
+      M          tests/test_portal_nacional_emission.py
+
+================================================================================
 VERSAO v0.7.2  (Data: 2026-12-07 12:19:26)
 Base anterior: v0.7.1 (tag: v0.7.1)
 Commits incluidos: 9 | Arquivos pendentes no workspace: 1

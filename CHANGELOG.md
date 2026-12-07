@@ -1,5 +1,30 @@
 # Changelog
 
+## v0.7.3 (2026-12-07)
+
+Comparativo a partir de `v0.7.2`.
+
+### Destaques
+
+Reenvio da fila legada via Portal Nacional para MEI sem A1, padronização visual dos botões secundários auditada (42/42 Visual QA), novos screenshots oficiais e guia prático MEI (Portal) vs ADN (Certificado A1)
+
+### Correções e Estabilidade
+
+- `7e06a70` fix: corrige alinhamento e consistência visual dos botões secundários na Emissão, Notas e Sistema (cleiton)
+- `f4cb2bb` fix: permite reenvio da fila de contingência legada via Portal Nacional para MEI sem Certificado A1 (cleiton)
+
+### Documentação
+
+- `4fe8138` docs: atualiza screenshots reais da interface e adiciona guia prático MEI (Portal Nacional) vs ADN (Certificado A1) (cleiton)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 2 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 1 arquivo(s)
+- **Documentação**: 7 arquivo(s)
+- **Frontend SPA**: 4 arquivo(s)
+- **Testes Automatizados**: 1 arquivo(s)
+
 ## v0.7.2 (2026-12-07)
 
 Comparativo a partir de `v0.7.1`.
