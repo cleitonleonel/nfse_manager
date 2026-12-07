@@ -7,6 +7,7 @@ import datetime
 import json
 import logging
 import os
+import re
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -27,7 +28,6 @@ from pynfse.adn import (
     AdnNfseClient,
     XsdValidator,
     build_dps_xml,
-    clean_digits,
     formatar_id_dps,
 )
 
@@ -135,7 +135,7 @@ def _upsert_invoice_for_item(
 ) -> Invoice:
     reforma = tributacao_calc.get("reforma_tributaria") or {}
     iss_info = tributacao_calc.get("iss") or {}
-    tomador_doc = clean_digits(tomador.get("documento") or "")
+    tomador_doc = re.sub(r"[^0-9A-Z]", "", str(tomador.get("documento") or "").upper())
     payload_resumo = json.dumps(
         {
             "prestador": prestador,
@@ -328,7 +328,7 @@ async def process_batch_items(
                         serie = item.serie_dps or (client_cur.serie_dps_padrao or "900")
                         numero = item.numero_dps or 0
                         ts_portal = int(datetime.datetime.now(datetime.UTC).timestamp())
-                        id_dps = item.id_dps or f"PORTAL{clean_digits(prestador.get('cnpj') or '')}{ts_portal}{item.id}"
+                        id_dps = item.id_dps or f"PORTAL{re.sub(r'[^0-9A-Z]', '', str(prestador.get('cnpj') or '').upper())}{ts_portal}{item.id}"
                         item.serie_dps = serie
                         item.numero_dps = numero
                         item.id_dps = id_dps

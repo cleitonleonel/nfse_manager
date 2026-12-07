@@ -468,3 +468,12 @@ def test_emissao_lote_batch_processor_mei_portal_nacional(mei_client_id):
         assert item_after.chave_acesso == chave_lote
     finally:
         db.close()
+
+
+def test_nt009_fase1_chave_e_cnpj_alfanumericos_no_adn_service():
+    from app.services.adn_service import _clean_alnum
+
+    chave_v102 = "32013082212ABC34500019900000000000242612009001A2B3"
+    assert len(_clean_alnum(chave_v102)) == 50
+    assert _clean_alnum("12.abc.345/0001-99") == "12ABC345000199"
+    assert AdnService._extrair_numero_nfse_da_chave(chave_v102) == "24"

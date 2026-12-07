@@ -6,6 +6,7 @@ Delega toda a orquestração ao `AdnService`, que utiliza as classes e funções
 
 from __future__ import annotations
 
+import re
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -30,13 +31,16 @@ from app.schemas import (
 from app.services.adn_service import AdnService
 from app.services.audit_service import AuditService, get_client_ip
 from app.services.scheduler_service import SchedulerService
-from pynfse.adn import clean_digits
 
 router = APIRouter(
     prefix="/api/adn",
     tags=["adn", "emission", "events"],
     dependencies=[Depends(get_current_user)],
 )
+
+
+def _clean_alnum(val: Optional[str]) -> str:
+    return re.sub(r"[^0-9A-Z]", "", str(val or "").upper())
 
 
 def _assert_linked_registry_access(
@@ -170,7 +174,7 @@ async def cancelar_nfse_adn(
         if not invoice_db:
             raise HTTPException(status_code=404, detail=f"Nota fiscal ID {req.invoice_id} não encontrada.")
     if not invoice_db and req.chave_nfse:
-        chave_busca = clean_digits(req.chave_nfse)
+        chave_busca = _clean_alnum(req.chave_nfse)
         invoice_db = db.query(Invoice).filter(Invoice.chave == chave_busca).first()
 
     if invoice_db:
@@ -180,7 +184,7 @@ async def cancelar_nfse_adn(
                 status_code=400,
                 detail="A nota fiscal informada não pertence à empresa (client_id) selecionada.",
             )
-        if req.chave_nfse and invoice_db.chave and clean_digits(req.chave_nfse) != clean_digits(invoice_db.chave):
+        if req.chave_nfse and invoice_db.chave and _clean_alnum(req.chave_nfse) != _clean_alnum(invoice_db.chave):
             raise HTTPException(
                 status_code=400,
                 detail="A chave da NFS-e informada diverge da nota fiscal localizada no banco.",
@@ -356,7 +360,7 @@ async def substituir_nfse_adn(
                 detail=f"Nota fiscal original ID {req.invoice_id_substituida} não encontrada.",
             )
     if not invoice_orig and req.chave_nfse_substituida:
-        chave_orig_busca = clean_digits(req.chave_nfse_substituida)
+        chave_orig_busca = _clean_alnum(req.chave_nfse_substituida)
         invoice_orig = db.query(Invoice).filter(Invoice.chave == chave_orig_busca).first()
 
     if invoice_orig:
@@ -369,7 +373,7 @@ async def substituir_nfse_adn(
         if (
             req.chave_nfse_substituida
             and invoice_orig.chave
-            and clean_digits(req.chave_nfse_substituida) != clean_digits(invoice_orig.chave)
+            and _clean_alnum(req.chave_nfse_substituida) != _clean_alnum(invoice_orig.chave)
         ):
             raise HTTPException(
                 status_code=400,

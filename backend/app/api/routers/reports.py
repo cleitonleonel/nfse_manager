@@ -665,7 +665,7 @@ def _build_accountant_package_zip(
 
     resumo["xml_count"] = xml_count
     resumo["pdf_count"] = pdf_count
-    cnpj_slug = re.sub(r"\D", "", target_client.cnpj) if target_client and target_client.cnpj else "geral"
+    cnpj_slug = re.sub(r"[^0-9A-Z]", "", target_client.cnpj.upper()) if target_client and target_client.cnpj else "geral"
     filename = f"pacote_contador_{cnpj_slug}_{comp_alvo}.zip"
     return buf.getvalue(), filename, resumo, target_client
 

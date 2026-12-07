@@ -854,7 +854,7 @@ export function handleEmissionCnpjInput(input) {
 
 export function handleEmissionCepInput(input) {
     maskCep(input);
-    const clean = (input.value || '').replace(/\D/g, '');
+    const clean = (input.value || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
     if (clean.length === 8 && clean !== lastSearchedCep) {
         lastSearchedCep = clean;
         lookupEmissionCep();
@@ -1080,7 +1080,7 @@ function buildEmissionRequestPayload(transmitir = true) {
     const portalMode = isSelectedClientPortalMode();
     const ambiente = document.getElementById('em-ambiente')?.value || (portalMode ? 'producao' : (client?.ambiente_padrao || 'homologacao'));
     const nbsVal = (document.getElementById('em-cnbs-select')?.value || document.getElementById('em-cnbs')?.value || '115021000').replace(/\D/g, '');
-    const tomadorDoc = (document.getElementById('em-tomador-doc')?.value || '').replace(/\D/g, '');
+    const tomadorDoc = (document.getElementById('em-tomador-doc')?.value || '').toUpperCase().replace(/[^0-9A-Z]/g, '');
     const tomadorNome = (document.getElementById('em-tomador-nome')?.value || '').trim();
     const tomadorEmail = (document.getElementById('em-tomador-email')?.value || '').trim();
     const tomadorCep = (document.getElementById('em-tomador-cep')?.value || '').replace(/\D/g, '');

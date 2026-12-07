@@ -65,7 +65,7 @@ def extract_display_fields(payload: Dict[str, Any]) -> Tuple[str, str, float, st
         tomador.get("razao_social") or tomador.get("nome") or tomador.get("xNome") or ""
     ).strip()
     tomador_doc = "".join(
-        ch for ch in str(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "") if ch.isdigit()
+        ch for ch in str(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "").upper() if ch.isalnum()
     )
     raw_val = servico.get("valor_servicos")
     if raw_val is None:

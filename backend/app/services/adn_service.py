@@ -79,6 +79,13 @@ from pynfse.adn import (
 DOWNLOADS_DIR = get_downloads_dir()
 
 
+def _clean_alnum(val: Optional[Any]) -> str:
+    """Remove caracteres não alfanuméricos em maiúsculas (CNPJ alfanumérico / Chave v1.02 NT 009)."""
+    if val is None:
+        return ""
+    return re.sub(r"[^0-9A-Z]", "", str(val).upper())
+
+
 class AdnService:
     """Serviço unificado do nfse_manager que integra o banco local ao pacote `pynfse.adn`."""
 
@@ -1297,12 +1304,12 @@ class AdnService:
 
     @staticmethod
     def _extrair_numero_nfse_da_chave(chave: Optional[str]) -> Optional[str]:
-        """Extrai o nNFSe (13 dígitos, posições 24-36) da chave de acesso de 50 dígitos."""
-        digits = clean_digits(chave or "")
-        if len(digits) != 50:
+        """Extrai o nNFSe (13 dígitos, posições 24-36) da chave de acesso de 50 caracteres."""
+        clean_k = _clean_alnum(chave or "")
+        if len(clean_k) != 50:
             return None
         try:
-            return str(int(digits[23:36]))
+            return str(int(clean_k[23:36]))
         except ValueError:
             return None
 
@@ -1321,7 +1328,7 @@ class AdnService:
 
         tomador = tomador or {}
         end = tomador.get("endereco") if isinstance(tomador.get("endereco"), dict) else {}
-        tomador_doc = clean_digits(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "")
+        tomador_doc = _clean_alnum(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "")
         tomador_cep = str(end.get("cep") or "").strip()
         tomador_logradouro = str(end.get("logradouro") or "").strip()
         # Para CNPJ (14 dígitos) o portal completa o endereço via AJAX; para CPF sem endereço,
@@ -1357,7 +1364,7 @@ class AdnService:
 
         return {
             "data_competencia": data_competencia or None,
-            "prestador_inscricao": clean_digits(prestador.get("cnpj") or prestador.get("cpf") or "") or None,
+            "prestador_inscricao": _clean_alnum(prestador.get("cnpj") or prestador.get("cpf") or "") or None,
             "prestador_codigo_municipio": clean_digits(prestador.get("codigo_municipio") or "") or None,
             "prestador_inscricao_municipal": str(prestador.get("inscricao_municipal") or ""),
             "opcao_simples_nacional": opcao_sn,
@@ -1767,7 +1774,7 @@ class AdnService:
             serie = str(req.serie_dps or (client_db.serie_dps_padrao if client_db else "900") or "900")
             numero = 0
             ts_portal = int(datetime.datetime.now(datetime.UTC).timestamp())
-            id_dps = f"PORTAL{clean_digits(prestador.get('cnpj') or '')}{ts_portal}"
+            id_dps = f"PORTAL{_clean_alnum(prestador.get('cnpj') or '')}{ts_portal}"
             xml_bruto = ""
             xml_assinado = ""
             validacao_pos: Dict[str, Any] = {"valido": True, "erros": [], "canal": "portal_nacional"}
@@ -1948,7 +1955,7 @@ class AdnService:
                 "email_enviado": None,
                 "erros": erros_sefin_list,
                 "ultimo_erro_envio": q_item.last_error,
-                "tomador_documento": clean_digits(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "") or None,
+                "tomador_documento": _clean_alnum(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "") or None,
                 "tomador_nome": (tomador.get("razao_social") or tomador.get("nome") or "") or None,
             }
 
@@ -1984,7 +1991,7 @@ class AdnService:
 
         existing_inv = db.query(Invoice).filter(Invoice.chave == chave_gerada).first()
         ch_substituida = clean_digits((req.substituicao or {}).get("chSubstda")) or None
-        tomador_doc = clean_digits(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "")
+        tomador_doc = _clean_alnum(tomador.get("documento") or tomador.get("cnpj") or tomador.get("cpf") or "")
         tomador_nome = tomador.get("razao_social") or tomador.get("nome") or ""
         tomador_email = req.email_destinatario or tomador.get("email") or ""
 
@@ -2147,7 +2154,7 @@ class AdnService:
         for idx, item in enumerate(req.itens, start=1):
             toma_dict = dict(item.tomador or {})
             toma_doc_fallback = (
-                clean_digits(toma_dict.get("documento") or toma_dict.get("cnpj") or toma_dict.get("cpf") or "")
+                _clean_alnum(toma_dict.get("documento") or toma_dict.get("cnpj") or toma_dict.get("cpf") or "")
                 or None
             )
             toma_nome_fallback = toma_dict.get("razao_social") or toma_dict.get("nome") or None
@@ -2244,7 +2251,7 @@ class AdnService:
             if not invoice_db:
                 raise HTTPException(status_code=404, detail=f"Nota fiscal ID {req.invoice_id} não encontrada.")
         if not invoice_db and req.chave_nfse:
-            chave_busca = clean_digits(req.chave_nfse)
+            chave_busca = _clean_alnum(req.chave_nfse)
             invoice_db = db.query(Invoice).filter(Invoice.chave == chave_busca).first()
 
         if invoice_db:
@@ -2253,7 +2260,7 @@ class AdnService:
                     status_code=400,
                     detail="A nota fiscal informada não pertence à empresa (client_id) selecionada.",
                 )
-            if req.chave_nfse and invoice_db.chave and clean_digits(req.chave_nfse) != clean_digits(invoice_db.chave):
+            if req.chave_nfse and invoice_db.chave and _clean_alnum(req.chave_nfse) != _clean_alnum(invoice_db.chave):
                 raise HTTPException(
                     status_code=400,
                     detail="A chave da NFS-e informada diverge da nota fiscal localizada no banco.",
@@ -2273,7 +2280,7 @@ class AdnService:
             ambiente = "producao"
             prestador["ambiente"] = "producao"
 
-        doc_autor = clean_digits(req.documento_autor or prestador.get("cnpj") or "")
+        doc_autor = _clean_alnum(req.documento_autor or prestador.get("cnpj") or "")
         if not doc_autor:
             raise HTTPException(
                 status_code=400,
@@ -2313,7 +2320,7 @@ class AdnService:
             assinado_com_certificado = True
 
         validacao_pos = XsdValidator.validar_evento(xml_assinado)
-        chave_limpa = clean_digits(req.chave_nfse)
+        chave_limpa = _clean_alnum(req.chave_nfse)
         xml_evento_path = cls._salvar_xml_disco(xml_assinado, "eventos", f"PRE{chave_limpa}101101.xml")
 
         resultado_adn: Dict[str, Any] = {
@@ -2429,7 +2436,7 @@ class AdnService:
                     detail=f"Nota fiscal original ID {req.invoice_id_substituida} não encontrada.",
                 )
         if not invoice_orig and req.chave_nfse_substituida:
-            chave_orig_busca = clean_digits(req.chave_nfse_substituida)
+            chave_orig_busca = _clean_alnum(req.chave_nfse_substituida)
             invoice_orig = db.query(Invoice).filter(Invoice.chave == chave_orig_busca).first()
 
         if invoice_orig:
@@ -2441,7 +2448,7 @@ class AdnService:
             if (
                 req.chave_nfse_substituida
                 and invoice_orig.chave
-                and clean_digits(req.chave_nfse_substituida) != clean_digits(invoice_orig.chave)
+                and _clean_alnum(req.chave_nfse_substituida) != _clean_alnum(invoice_orig.chave)
             ):
                 raise HTTPException(
                     status_code=400,
@@ -2458,7 +2465,7 @@ class AdnService:
             ambiente_req=req.ambiente,
         )
 
-        chave_orig = clean_digits(req.chave_nfse_substituida)
+        chave_orig = _clean_alnum(req.chave_nfse_substituida)
         if len(chave_orig) != 50:
             raise HTTPException(
                 status_code=400,
@@ -2565,11 +2572,11 @@ class AdnService:
 
         chave_substituta = (
             resultado_adn.get("chave_acesso")
-            or (clean_digits(req.chave_nfse_substituta_evento) if req.chave_nfse_substituta_evento else None)
+            or (_clean_alnum(req.chave_nfse_substituta_evento) if req.chave_nfse_substituta_evento else None)
             or id_dps.replace("DPS", "").ljust(50, "0")[:50]
         )
 
-        doc_autor = clean_digits(prestador.get("cnpj") or prestador.get("cpf") or "")
+        doc_autor = _clean_alnum(prestador.get("cnpj") or prestador.get("cpf") or "")
         xml_evento_e105102 = None
         validacao_evento_e105102 = None
         xml_evento_path = None
@@ -2624,7 +2631,7 @@ class AdnService:
 
         reforma = tributacao_calc.get("reforma_tributaria") or {}
         iss_info = tributacao_calc.get("iss") or {}
-        tomador_doc = clean_digits(tomador_dict.get("documento") or tomador_dict.get("cnpj") or tomador_dict.get("cpf") or "")
+        tomador_doc = _clean_alnum(tomador_dict.get("documento") or tomador_dict.get("cnpj") or tomador_dict.get("cpf") or "")
         tomador_nome = tomador_dict.get("razao_social") or tomador_dict.get("nome") or ""
         tomador_email = tomador_dict.get("email") or ""
         payload_resumo = json.dumps(
@@ -2880,7 +2887,7 @@ class AdnService:
                         if pdf_path:
                             inv.pdf_path = pdf_path
                         if inv_chave_subst:
-                            orig_inv = db.query(Invoice).filter(Invoice.chave == clean_digits(inv_chave_subst)).first()
+                            orig_inv = db.query(Invoice).filter(Invoice.chave == _clean_alnum(inv_chave_subst)).first()
                             if orig_inv:
                                 orig_inv.status = "substituida"
                                 orig_inv.chave_substituta = nova_chave
@@ -2951,7 +2958,7 @@ class AdnService:
                 if pdf_path:
                     inv.pdf_path = pdf_path
                 if inv_chave_subst:
-                    orig_inv = db.query(Invoice).filter(Invoice.chave == clean_digits(inv_chave_subst)).first()
+                    orig_inv = db.query(Invoice).filter(Invoice.chave == _clean_alnum(inv_chave_subst)).first()
                     if orig_inv:
                         orig_inv.status = "substituida"
                         orig_inv.chave_substituta = nova_chave
@@ -3072,7 +3079,7 @@ class AdnService:
             if pdf_path:
                 inv.pdf_path = pdf_path
             if inv_chave_subst:
-                orig_inv = db.query(Invoice).filter(Invoice.chave == clean_digits(inv_chave_subst)).first()
+                orig_inv = db.query(Invoice).filter(Invoice.chave == _clean_alnum(inv_chave_subst)).first()
                 if orig_inv:
                     orig_inv.status = "substituida"
                     orig_inv.chave_substituta = nova_chave
@@ -3169,7 +3176,7 @@ class AdnService:
                 detail=f"O cliente '{client_db.razao_social}' precisa ter um Certificado A1 (.pfx) configurado para sincronizar o Cofre ADN.",
             )
 
-        cnpj_cliente_limpo = clean_digits(client_db.cnpj)
+        cnpj_cliente_limpo = _clean_alnum(client_db.cnpj)
         if not cnpj_cliente_limpo:
             raise HTTPException(status_code=400, detail="Cliente sem CNPJ configurado para consulta DistDFe.")
 
@@ -3330,11 +3337,11 @@ class AdnService:
                     eventos_processados += 1
                     continue
 
-                chave = clean_digits(item.get("ChaveAcesso") or item.get("chaveAcesso") or "")
+                chave = _clean_alnum(item.get("ChaveAcesso") or item.get("chaveAcesso") or "")
                 if not chave:
-                    m_ch = re.search(r'Id="NFS(\d{50})"', xml_descompactado)
+                    m_ch = re.search(r'Id="NFS([0-9A-Za-z]{50})"', xml_descompactado)
                     if m_ch:
-                        chave = m_ch.group(1)
+                        chave = m_ch.group(1).upper()
                     else:
                         chave = f"ADN{client_db.id}{nsu_item}".ljust(50, "0")[:50]
 
@@ -3357,7 +3364,7 @@ class AdnService:
                 amb_nota = "producao" if tp_amb_xml == "1" else ("homologacao" if tp_amb_xml == "2" else ambiente)
 
                 ch_substda = (
-                    clean_digits(_find_text(root_xml, "chSubstda") or "")
+                    _clean_alnum(_find_text(root_xml, "chSubstda") or "")
                     if root_xml is not None
                     else ""
                 ) or None
@@ -3367,14 +3374,14 @@ class AdnService:
                     for parent_tag in ("emit", "prest"):
                         p_el = _find_first_el(root_xml, parent_tag)
                         if p_el is not None:
-                            cnpj_emitente = clean_digits(_find_text(p_el, "CNPJ") or _find_text(p_el, "CPF") or "")
+                            cnpj_emitente = _clean_alnum(_find_text(p_el, "CNPJ") or _find_text(p_el, "CPF") or "")
                             if cnpj_emitente:
                                 break
                 if not cnpj_emitente:
-                    m_prest = re.search(r"<emit>.*?<CNPJ>(\d{14})</CNPJ>.*?</emit>", xml_descompactado, re.DOTALL)
+                    m_prest = re.search(r"<emit>.*?<CNPJ>([0-9A-Za-z]{14})</CNPJ>.*?</emit>", xml_descompactado, re.DOTALL)
                     if not m_prest:
-                        m_prest = re.search(r"<prest>.*?<CNPJ>(\d{14})</CNPJ>.*?</prest>", xml_descompactado, re.DOTALL)
-                    cnpj_emitente = m_prest.group(1) if m_prest else cnpj_cliente_limpo
+                        m_prest = re.search(r"<prest>.*?<CNPJ>([0-9A-Za-z]{14})</CNPJ>.*?</prest>", xml_descompactado, re.DOTALL)
+                    cnpj_emitente = m_prest.group(1).upper() if m_prest else cnpj_cliente_limpo
                 tipo_nota = "emitidas" if cnpj_emitente == cnpj_cliente_limpo else "recebidas"
 
                 tomador_doc = ""
@@ -3385,7 +3392,7 @@ class AdnService:
                 if root_xml is not None:
                     toma_el = _find_first_el(root_xml, "toma")
                     if toma_el is not None:
-                        tomador_doc = clean_digits(_find_text(toma_el, "CNPJ") or _find_text(toma_el, "CPF") or "")
+                        tomador_doc = _clean_alnum(_find_text(toma_el, "CNPJ") or _find_text(toma_el, "CPF") or "")
                         tomador_nome = _find_text(toma_el, "xNome") or ""
                     dps_id_xml, dps_serie_xml, dps_num_xml = cls._extract_dps_info_from_xml(root_xml)
 
@@ -3642,7 +3649,7 @@ class AdnService:
 
             # Persiste em bloco após encerrar todas as chamadas de rede (sem manter lock aberto)
             for num_lacuna, id_dps_cand, resp in encontradas_adn:
-                chave_rec = clean_digits(resp.get("chave_acesso") or "")
+                chave_rec = _clean_alnum(resp.get("chave_acesso") or "")
                 existing = db.query(Invoice).filter(Invoice.chave == chave_rec).first() if chave_rec else None
                 if not existing:
                     nova = Invoice(
@@ -3792,7 +3799,7 @@ class AdnService:
                     }
                 )
                 continue
-            chave_limpa = clean_digits(inv.chave or "")
+            chave_limpa = _clean_alnum(inv.chave or "")
             if not chave_limpa:
                 ignoradas += 1
                 detalhes.append(
