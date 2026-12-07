@@ -477,3 +477,65 @@ def test_nt009_fase1_chave_e_cnpj_alfanumericos_no_adn_service():
     assert len(_clean_alnum(chave_v102)) == 50
     assert _clean_alnum("12.abc.345/0001-99") == "12ABC345000199"
     assert AdnService._extrair_numero_nfse_da_chave(chave_v102) == "24"
+
+
+def test_reenviar_fila_contingencia_legada_mei_via_portal(mei_client_id, tmp_path):
+    from app.schemas import ReenviarFilaRequest
+
+    dps_xml = (
+        '<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01">'
+        '<infDPS Id="DPS320130825389096100018500900000000000000005">'
+        "<dCompet>2026-12-07</dCompet>"
+        "<serv><locPrest><cLocPrestacao>3201308</cLocPrestacao></locPrest>"
+        "<cServ><cTribNac>010701</cTribNac><xDescServ>Suporte tecnico MEI</xDescServ></cServ></serv>"
+        "<valores><vServPrest><vServ>1.00</vServ></vServPrest></valores>"
+        "</infDPS></DPS>"
+    )
+    dps_file = tmp_path / "dps_legada_5.xml"
+    dps_file.write_text(dps_xml, encoding="utf-8")
+
+    db = SessionLocal()
+    try:
+        inv = Invoice(
+            client_id=mei_client_id,
+            numero="5",
+            chave="32013082538909610001850090000000000000000500000000",
+            id_dps="DPS320130825389096100018500900000000000000005",
+            valor=1.0,
+            status="dps_gerada",
+            ambiente="producao",
+            xml_dps_path=str(dps_file),
+        )
+        db.add(inv)
+        db.commit()
+        db.refresh(inv)
+        inv_id = inv.id
+
+        chave_ok = "32013082253890961000185000000000002626127058537269"
+        retorno_portal = {
+            "sucesso": True,
+            "canal": "portal_nacional",
+            "status_code": 200,
+            "chave_acesso": chave_ok,
+            "xml_path": None,
+            "pdf_path": None,
+            "mensagem": "NFS-e emitida via Portal Nacional (usuário e senha).",
+        }
+        with patch.object(AdnService, "_executar_emissao_portal", return_value=retorno_portal) as mock_exec:
+            res = asyncio.run(
+                AdnService.reenviar_fila_contingencia(
+                    db=db,
+                    req=ReenviarFilaRequest(client_id=mei_client_id, invoice_ids=[inv_id]),
+                )
+            )
+
+        mock_exec.assert_called_once()
+        assert res["autorizadas"] == 1
+        assert res["falhas"] == 0
+        db.expire_all()
+        inv_after = db.query(Invoice).filter(Invoice.id == inv_id).first()
+        assert inv_after is not None
+        assert inv_after.status == "gerada"
+        assert inv_after.chave == chave_ok
+    finally:
+        db.close()

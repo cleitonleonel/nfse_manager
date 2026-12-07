@@ -2834,10 +2834,154 @@ class AdnService:
                 prestador_payload=None,
                 cert_b64=None,
                 cert_password=None,
-                ambiente_req="",
+                ambiente_req=inv.ambiente or "",
             )
+            if signer is None and cls._client_pode_emitir_via_portal(client_db):
+                # Reenvio de DPS legada/contingência para MEI/Portal Nacional sem Certificado A1
+                if str(ambiente).strip().lower() != "producao":
+                    inv.ultimo_erro_envio = (
+                        "Reenvio via Portal Nacional (usuário e senha, sem Certificado A1) requer ambiente Produção. "
+                        "Altere o Ambiente Padrão da empresa para Produção ou cancele esta DPS de teste."
+                    )
+                    cls._sincronizar_batch_items_para_invoice(
+                        db,
+                        inv,
+                        last_error=inv.ultimo_erro_envio,
+                        attempts=inv.tentativas_envio,
+                    )
+                    db.add(inv)
+                    db.commit()
+                    falhas += 1
+                    processadas.append({"invoice_id": inv_id, "sucesso": False, "erro": inv.ultimo_erro_envio})
+                    continue
+
+                xml_content = resolved_dps.read_text(encoding="utf-8")
+                tomador_portal: Dict[str, Any] = {}
+                servico_portal: Dict[str, Any] = {
+                    "codigo_municipio_prestacao": prestador.get("codigo_municipio") or "3201308",
+                    "cTribNac": "010701",
+                    "descricao": "Serviço prestado",
+                    "valor": float(inv.valor or 0.0),
+                }
+                comp_ref = getattr(inv, "data_competencia", None) or getattr(inv, "data_emissao", None)
+                comp_portal = (
+                    comp_ref.date().isoformat()
+                    if isinstance(comp_ref, datetime.datetime)
+                    else (comp_ref.isoformat()[:10] if hasattr(comp_ref, "isoformat") else datetime.date.today().isoformat())
+                )
+                try:
+                    import xml.etree.ElementTree as _ET
+
+                    root_dps = _ET.fromstring(xml_content)
+
+                    def _xml_val(parent: Any, tag_name: str) -> str:
+                        for el in parent.iter():
+                            if el.tag.split("}")[-1] == tag_name and el.text and el.text.strip():
+                                return el.text.strip()
+                        return ""
+
+                    d_comp = _xml_val(root_dps, "dCompet")
+                    if d_comp:
+                        comp_portal = d_comp[:10]
+                    c_trib = _xml_val(root_dps, "cTribNac")
+                    if c_trib:
+                        servico_portal["cTribNac"] = c_trib
+                    c_nbs = _xml_val(root_dps, "cNBS")
+                    if c_nbs:
+                        servico_portal["cNBS"] = c_nbs
+                    x_desc = _xml_val(root_dps, "xDescServ")
+                    if x_desc:
+                        servico_portal["descricao"] = x_desc
+                    c_loc = _xml_val(root_dps, "cLocPrestacao")
+                    if c_loc:
+                        servico_portal["codigo_municipio_prestacao"] = c_loc
+                    v_serv = _xml_val(root_dps, "vServ")
+                    if v_serv:
+                        servico_portal["valor"] = float(v_serv.replace(",", "."))
+                    x_inf = _xml_val(root_dps, "xInfComp")
+                    if x_inf:
+                        servico_portal["informacoes_complementares"] = x_inf
+
+                    toma_node = next((el for el in root_dps.iter() if el.tag.split("}")[-1] == "toma"), None)
+                    if toma_node is not None:
+                        t_doc = _xml_val(toma_node, "CNPJ") or _xml_val(toma_node, "CPF")
+                        t_nome = _xml_val(toma_node, "xNome")
+                        if t_doc:
+                            tomador_portal["documento"] = t_doc
+                        if t_nome:
+                            tomador_portal["razao_social"] = t_nome
+                except Exception:
+                    if inv.tomador_documento:
+                        tomador_portal["documento"] = inv.tomador_documento
+                    if inv.tomador_nome:
+                        tomador_portal["razao_social"] = inv.tomador_nome
+
+                dados_portal = cls._montar_dados_portal(
+                    prestador=prestador,
+                    tomador=tomador_portal,
+                    servico=servico_portal,
+                    tributacao_calc={"valor_servicos": servico_portal["valor"]},
+                    data_competencia=comp_portal,
+                )
+                db.rollback()
+                res_portal = await cls._emitir_via_portal_nacional(client_db, dados_portal)
+                inv = db.query(Invoice).filter(Invoice.id == inv_id).first()
+                if not inv:
+                    continue
+                inv.tentativas_envio = (inv.tentativas_envio or 0) + 1
+                if res_portal.get("sucesso"):
+                    chave_portal = _clean_alnum(res_portal.get("chave_acesso") or "") or inv.chave
+                    inv.status = "gerada"
+                    inv.chave = chave_portal
+                    inv.numero = cls._extrair_numero_nfse_da_chave(chave_portal) or inv.numero
+                    if res_portal.get("xml_path"):
+                        inv.xml_path = res_portal["xml_path"]
+                    if res_portal.get("pdf_path"):
+                        inv.pdf_path = res_portal["pdf_path"]
+                    inv.ultimo_erro_envio = None
+                    cls._sincronizar_batch_items_para_invoice(
+                        db,
+                        inv,
+                        item_status="AUTHORIZED",
+                        last_error=None,
+                        attempts=inv.tentativas_envio,
+                        chave_acesso=chave_portal,
+                    )
+                    db.add(inv)
+                    db.commit()
+                    autorizadas += 1
+                    processadas.append(
+                        {
+                            "invoice_id": inv_id,
+                            "sucesso": True,
+                            "chave_acesso": chave_portal,
+                            "canal_emissao": "portal_nacional",
+                        }
+                    )
+                else:
+                    inv.ultimo_erro_envio = str(res_portal.get("mensagem") or "Falha ao reenviar via Portal Nacional.")
+                    if int(res_portal.get("status_code") or 0) in (400, 401, 422):
+                        inv.status = "rejeitada"
+                    cls._sincronizar_batch_items_para_invoice(
+                        db,
+                        inv,
+                        item_status="REJECTED" if inv.status == "rejeitada" else "RETRY",
+                        last_error=inv.ultimo_erro_envio,
+                        attempts=inv.tentativas_envio,
+                    )
+                    db.add(inv)
+                    db.commit()
+                    falhas += 1
+                    processadas.append({"invoice_id": inv_id, "sucesso": False, "erro": inv.ultimo_erro_envio})
+                continue
+
             if signer is None:
-                inv.ultimo_erro_envio = "Prestador não possui Certificado A1 configurado para reenvio."
+                regime_p = str((prestador or {}).get("regime") or "normal").strip().lower()
+                inv.ultimo_erro_envio = (
+                    "Configure o usuário (CNPJ) e senha do Portal Nacional no cadastro do MEI (ou um Certificado A1) para reenviar."
+                    if regime_p == "mei"
+                    else "Prestador não possui Certificado A1 configurado para reenvio."
+                )
                 cls._sincronizar_batch_items_para_invoice(
                     db,
                     inv,
