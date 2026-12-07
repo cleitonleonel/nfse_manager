@@ -63,9 +63,10 @@
 
 O **NFSe Manager Pro** centraliza a operação fiscal de múltiplos clientes/CNPJs em uma única interface web ou desktop. Ele atua em duas frentes complementares através do pacote [`pynfse`](https://github.com/cleitonleonel/emissor_nfse):
 
-1. **Sincronização e Gestão via Portal Nacional**: autentica via credenciais ou Certificado Digital A1 (`.pfx`), consulta notas emitidas e recebidas por período, baixa XMLs e PDFs (com geração local offline de DANFSE e **visualizador embutido no app**), enriquece dados no banco **PostgreSQL/SQLite** e exporta relatórios contábeis em **PDF, Excel, CSV e JSON**.
-2. **Emissão ADN / Sefin Nacional v1.01 e Reforma Tributária (LC 214/2025 — NT 1.101 — Base RFB `V0074`)**: disponibiliza catálogos fiscais oficiais (`CST`, `cClassTrib`, `cTribNac`, `LC 116`, `Anexo VIII` cruzado com a **Calculadora RFB** com suporte às duas janelas da **virada de `07/12/2026`**), motor de cálculo e validação tributária (`ISSQN`, retenções federais, `IBS/CBS` e `gTribSN` do Simples Nacional), assinatura `XML-DSig`, validação `XSD v1.01` e transmissão mTLS de **Emissão de DPS**, **Cancelamento (`e101101`)** e **Substituição (`e105102`)**.
+1. **Modo MEI / Portal Nacional (Usuário e Senha — sem Certificado A1)**: emite individualmente (com ou sem tomador identificado), processa lotes, baixa XML/DANFSe automaticamente e **cancela NFS-e** diretamente pelo Portal Nacional em Produção (`ModalCancelamento` + `CancelarNFSe`), com alíquota ISS e retenções zeradas automaticamente e **Termômetro MEI (R$ 81k/ano)** no Dashboard.
+2. **Modo ADN / Sefin Nacional v1.01 (Certificado Digital A1 `.pfx`) & Reforma Tributária (LC 214/2025 — NT 009 — Base RFB `V0074`)**: catálogos oficiais (`CST`, `cClassTrib`, `cTribNac`, `LC 116`, `Anexo VIII` com **seletor de vigência por ambiente Produção/Homologação** e aviso não-bloqueante *"Fora da tabela em uso"*), suporte a **CNPJ e chaves alfanuméricos**, motor tributário validado centavo-a-centavo contra a API RTC da RFB, assinatura `XML-DSig`, transmissão mTLS, Cofre ADN (NSU), cancelamento (`e101101`) e substituição (`e105102`).
 
+> 📘 **Guia Passo a Passo:** veja como configurar e usar ambos os modos em **[Guia Prático: MEI (Portal Nacional) vs. ADN (Certificado A1)](docs/guia-emissao-mei-e-adn.md)**.
 > 🌐 **Demonstração ao vivo:** teste o sistema online em [https://nfse-manager.isolutionstech.com.br/](https://nfse-manager.isolutionstech.com.br/).
 
 ### 🎬 Tour Visual & Telas do NFSe Manager Pro

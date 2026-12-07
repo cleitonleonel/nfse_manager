@@ -73,6 +73,7 @@ nav:
   - Início: index.md
   - Primeiros Passos:
       - Instalação e Execução: instalacao.md
+      - Guia Prático (MEI Portal vs. ADN A1): guia-emissao-mei-e-adn.md
       - Aplicativo Desktop (Tauri): desktop-tauri.md
   - Arquitetura & Banco:
       - Visão de Arquitetura: arquitetura.md
