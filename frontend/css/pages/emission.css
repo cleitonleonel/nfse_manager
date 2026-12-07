@@ -523,22 +523,32 @@
 .emission-preview-actions--m3 {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 10px;
 }
 
 .emission-preview-actions--m3 .emission-action-primary {
   width: 100%;
+  min-width: 0;
+  height: 42px;
+  min-height: 42px;
   justify-content: center;
 }
 
 .emission-preview-secondary-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  width: 100%;
+  gap: 10px;
 }
 
 .emission-preview-secondary-row .btn {
   width: 100%;
+  min-width: 0;
+  height: var(--ctrl-h);
+  min-height: var(--ctrl-h);
   justify-content: center;
 }
 
