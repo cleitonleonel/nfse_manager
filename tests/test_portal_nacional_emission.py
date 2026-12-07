@@ -284,3 +284,187 @@ def test_emissao_portal_em_homologacao_nao_acessa_portal(mei_client_id):
     mock_exec.assert_not_called()
     assert res["status_nota"] == "fila_contingencia"
     assert "apenas no ambiente de produção" in (res["ultimo_erro_envio"] or "")
+
+
+def test_emissao_portal_homologacao_com_queue_marca_failed_permanent_portal_mei(mei_client_id):
+    from app.models import EmissionQueue
+
+    db = SessionLocal()
+    try:
+        req = EmitirDpsRequest(
+            client_id=mei_client_id,
+            ambiente="homologacao",
+            tomador={},
+            servico={
+                "cTribNac": "010701",
+                "descricao": "Suporte técnico MEI",
+                "valor": 50.0,
+                "codigo_municipio_prestacao": "3201308",
+            },
+            data_competencia="2026-12-03",
+            transmitir=True,
+            queue_on_network_error=True,
+        )
+        with patch.object(AdnService, "_executar_emissao_portal") as mock_exec:
+            res = asyncio.run(AdnService.emitir_dps(db=db, req=req))
+            mock_exec.assert_not_called()
+
+        assert res["queued"] is True
+        assert res["queue_status"] == "failed_permanent"
+        q_item = db.query(EmissionQueue).filter(EmissionQueue.id == res["queue_id"]).first()
+        assert q_item is not None
+        assert q_item.channel == "portal_mei"
+        assert q_item.status == "failed_permanent"
+        assert "apenas no ambiente de produção" in (q_item.last_error or "")
+    finally:
+        db.close()
+
+
+def test_cancelamento_portal_nacional_sem_certificado_sucesso(mei_client_id):
+    from app.schemas import CancelarNfseRequest
+
+    db = SessionLocal()
+    try:
+        inv = Invoice(
+            client_id=mei_client_id,
+            numero="23",
+            chave=CHAVE_PORTAL,
+            valor=1.0,
+            status="gerada",
+            ambiente="producao",
+            tomador_nome="Não informado",
+        )
+        db.add(inv)
+        db.commit()
+        db.refresh(inv)
+
+        req = CancelarNfseRequest(
+            client_id=mei_client_id,
+            invoice_id=inv.id,
+            chave_nfse=CHAVE_PORTAL,
+            motivo_codigo=1,
+            motivo_descricao="Erro na emissão da nota fiscal MEI.",
+            transmitir=True,
+        )
+        retorno_portal = {
+            "sucesso": True,
+            "canal": "portal_nacional",
+            "status_code": 200,
+            "chave_acesso": CHAVE_PORTAL,
+            "chave_portal": "TOKEN_PORTAL",
+            "mensagem": "NFS-e cancelada com sucesso pelo Portal Nacional.",
+        }
+        with patch.object(AdnService, "_executar_cancelamento_portal", return_value=retorno_portal) as mock_canc:
+            res = asyncio.run(AdnService.cancelar_nfse(db=db, req=req))
+
+        mock_canc.assert_called_once()
+        assert res["canal_cancelamento"] == "portal_nacional"
+        assert res["retorno_adn"]["sucesso"] is True
+        db.refresh(inv)
+        assert inv.status == "cancelada"
+        assert "Erro na emissão" in (inv.motivo_cancelamento or "")
+    finally:
+        db.close()
+
+
+def test_cancelamento_portal_nacional_homologacao_bloqueado(mei_client_id):
+    from app.schemas import CancelarNfseRequest
+
+    db = SessionLocal()
+    try:
+        inv = Invoice(
+            client_id=mei_client_id,
+            numero="24",
+            chave="32013082253890961000185000000000002426127058537261",
+            valor=10.0,
+            status="gerada",
+            ambiente="homologacao",
+        )
+        db.add(inv)
+        db.commit()
+        db.refresh(inv)
+
+        req = CancelarNfseRequest(
+            client_id=mei_client_id,
+            invoice_id=inv.id,
+            ambiente="homologacao",
+            chave_nfse=inv.chave,
+            motivo_codigo=1,
+            motivo_descricao="Erro na emissão em homologação.",
+            transmitir=True,
+        )
+        with patch.object(AdnService, "_executar_cancelamento_portal") as mock_canc:
+            res = asyncio.run(AdnService.cancelar_nfse(db=db, req=req))
+
+        mock_canc.assert_not_called()
+        assert res["canal_cancelamento"] == "portal_nacional"
+        assert res["retorno_adn"]["sucesso"] is False
+        assert "apenas no ambiente de produção" in res["retorno_adn"]["mensagem"]
+        db.refresh(inv)
+        assert inv.status == "gerada"
+    finally:
+        db.close()
+
+
+def test_emissao_lote_batch_processor_mei_portal_nacional(mei_client_id):
+    import json
+    import uuid
+    from app.models import BatchImport, BatchImportItem
+    from app.services.batch_emission.processor import process_batch_items
+
+    db = SessionLocal()
+    try:
+        batch_id = str(uuid.uuid4())
+        batch = BatchImport(
+            id=batch_id,
+            client_id=mei_client_id,
+            filename="lote_mei.csv",
+            file_hash="hash_mei_test",
+            status="VALIDATED",
+            ambiente="producao",
+            total_items=1,
+            valid_items=1,
+        )
+        db.add(batch)
+        db.flush()
+
+        item = BatchImportItem(
+            batch_id=batch_id,
+            row_number=1,
+            status="VALID",
+            payload_json=json.dumps(
+                {
+                    "competencia": "2026-12-03",
+                    "tomador_documento": "",
+                    "tomador_nome": "",
+                    "c_trib_nac": "010701",
+                    "descricao": "Suporte técnico MEI lote",
+                    "valor_servico": "25.00",
+                }
+            ),
+        )
+        db.add(item)
+        db.commit()
+        item_id = item.id
+
+        chave_lote = "32013082253890961000185000000000002526127058537262"
+        retorno_portal = {
+            "sucesso": True,
+            "canal": "portal_nacional",
+            "status_code": 200,
+            "chave_acesso": chave_lote,
+            "xml_path": None,
+            "pdf_path": None,
+            "mensagem": "NFS-e emitida via Portal Nacional (usuário e senha).",
+        }
+        with patch.object(AdnService, "_executar_emissao_portal", return_value=retorno_portal) as mock_exec:
+            asyncio.run(process_batch_items(db, batch_id=batch_id, transmitir=True))
+
+        mock_exec.assert_called_once()
+        db.expire_all()
+        item_after = db.query(BatchImportItem).filter(BatchImportItem.id == item_id).first()
+        assert item_after is not None
+        assert item_after.status == "AUTHORIZED"
+        assert item_after.chave_acesso == chave_lote
+    finally:
+        db.close()

@@ -113,12 +113,16 @@ export function syncEmissionChannelBanner() {
     const regime = getSelectedClientRegime();
     const isMei = regime === 'mei';
 
-    // Ao trocar de empresa, pré-seleciona o ambiente padrão salvo no cadastro do cliente
+    // Ao trocar de empresa, pré-seleciona o ambiente adequado:
+    // empresas sem Certificado A1 (Portal Nacional / MEI) só operam em Produção.
     const currentClientId = client ? String(client.id) : '';
     if (ambEl && currentClientId !== lastSyncedClientIdForAmbiente) {
         lastSyncedClientIdForAmbiente = currentClientId;
-        const defaultAmb = client?.ambiente_padrao || 'homologacao';
-        ambEl.value = defaultAmb;
+        const defaultAmb = portalMode ? 'producao' : (client?.ambiente_padrao || 'homologacao');
+        if (ambEl.value !== defaultAmb) {
+            ambEl.value = defaultAmb;
+            ambEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
     }
 
     const ambienteAtual = ambEl?.value || client?.ambiente_padrao || 'homologacao';
@@ -1071,42 +1075,55 @@ export async function recalculateEmissionPreview() {
 
 function buildEmissionRequestPayload(transmitir = true) {
     const clientId = state.getGlobalClientId();
+    const client = getSelectedClient();
     const isMei = getSelectedClientRegime() === 'mei';
-    const ambiente = document.getElementById('em-ambiente')?.value || getSelectedClient()?.ambiente_padrao || 'homologacao';
+    const portalMode = isSelectedClientPortalMode();
+    const ambiente = document.getElementById('em-ambiente')?.value || (portalMode ? 'producao' : (client?.ambiente_padrao || 'homologacao'));
     const nbsVal = (document.getElementById('em-cnbs-select')?.value || document.getElementById('em-cnbs')?.value || '115021000').replace(/\D/g, '');
+    const tomadorDoc = (document.getElementById('em-tomador-doc')?.value || '').replace(/\D/g, '');
+    const tomadorNome = (document.getElementById('em-tomador-nome')?.value || '').trim();
+    const tomadorEmail = (document.getElementById('em-tomador-email')?.value || '').trim();
+    const tomadorCep = (document.getElementById('em-tomador-cep')?.value || '').replace(/\D/g, '');
+    const tomadorLogradouro = (document.getElementById('em-tomador-logradouro')?.value || '').trim();
+    const tomadorNumero = (document.getElementById('em-tomador-numero')?.value || '').trim();
+    const tomadorBairro = (document.getElementById('em-tomador-bairro')?.value || '').trim();
+    const tomadorComplemento = (document.getElementById('em-tomador-complemento')?.value || '').trim();
+    const tomadorIbge = (document.getElementById('em-tomador-ibge')?.value || '').replace(/\D/g, '');
+    const prestadorIbge = String(client?.codigo_municipio || '3201308').replace(/\D/g, '') || '3201308';
+
+    const tomadorPayload = tomadorDoc || tomadorNome
+        ? {
+            documento: tomadorDoc,
+            razao_social: tomadorNome || undefined,
+            email: tomadorEmail || undefined,
+            endereco: {
+                codigo_municipio: tomadorIbge || prestadorIbge,
+                cep: tomadorCep || undefined,
+                logradouro: tomadorLogradouro || undefined,
+                numero: tomadorNumero || undefined,
+                bairro: tomadorBairro || undefined,
+                complemento: tomadorComplemento || undefined,
+            },
+        }
+        : {};
+
     return {
         client_id: clientId ? parseInt(clientId, 10) : null,
         ambiente,
         serie_dps: document.getElementById('em-serie')?.value || '900',
         transmitir,
         enviar_email: document.getElementById('em-enviar-email')?.checked || false,
-        email_destinatario: document.getElementById('em-tomador-email')?.value || null,
-        prestador: clientId ? {} : {
-            cnpj: '12345678000113',
-            codigo_municipio: '3201308',
-            regime: 'normal',
-        },
-        tomador: {
-            documento: (document.getElementById('em-tomador-doc')?.value || '').replace(/\D/g, '') || '12345678000195',
-            razao_social: document.getElementById('em-tomador-nome')?.value || 'TOMADOR PADRAO LTDA',
-            email: document.getElementById('em-tomador-email')?.value || undefined,
-            endereco: {
-                codigo_municipio: document.getElementById('em-tomador-ibge')?.value || '3201308',
-                cep: (document.getElementById('em-tomador-cep')?.value || '').replace(/\D/g, '') || '29140000',
-                logradouro: document.getElementById('em-tomador-logradouro')?.value || 'AV CENTRAL',
-                numero: document.getElementById('em-tomador-numero')?.value || '100',
-                bairro: document.getElementById('em-tomador-bairro')?.value || 'CENTRO',
-                complemento: document.getElementById('em-tomador-complemento')?.value || undefined,
-            },
-        },
+        email_destinatario: tomadorEmail || null,
+        prestador: {},
+        tomador: tomadorPayload,
         servico: {
-            codigo_municipio_prestacao: '3201308',
+            codigo_municipio_prestacao: prestadorIbge,
             cTribNac: document.getElementById('em-ctribnac')?.value || '010101',
             cNBS: nbsVal,
             cClassTrib: document.getElementById('em-cclasstrib')?.value || '000001',
             indop: document.getElementById('em-cindop')?.value || '100301',
-            descricao: document.getElementById('em-descricao')?.value || 'Servicos prestados',
-            valor: parseFloat(document.getElementById('em-valor')?.value || '1500'),
+            descricao: (document.getElementById('em-descricao')?.value || '').trim(),
+            valor: parseFloat(document.getElementById('em-valor')?.value || '0') || 0,
             aliquota_iss: isMei ? 0 : parseFloat(document.getElementById('em-aliq-iss')?.value || '2'),
             iss_retido: isMei ? false : (document.getElementById('em-iss-retido')?.checked || false),
             reter_federais: isMei ? false : (document.getElementById('em-reter-federais')?.checked || false),
@@ -1432,8 +1449,8 @@ export async function submitEmitirDps() {
             return;
         }
 
-        completeTaskToast('DPS Processada', 'Emissão processada com sucesso!', 4500);
         if (res.status_nota === 'gerada') {
+            completeTaskToast('NFS-e Autorizada!', 'Emissão concluída com sucesso.', 4500);
             discardActiveDraftEdit();
             const viaPortal = res.canal_emissao === 'portal_nacional';
             await uiAlert({
@@ -1446,14 +1463,18 @@ export async function submitEmitirDps() {
                 variant: 'success',
             });
         } else if (res.status_nota === 'rejeitada') {
+            const errMsg = res.ultimo_erro_envio || 'A emissão foi rejeitada. Revise os dados e tente novamente.';
+            failTaskToast('NFS-e Rejeitada', errMsg);
             await uiAlert({
                 title: 'NFS-e não emitida',
-                message: res.ultimo_erro_envio || 'A emissão foi rejeitada. Revise os dados e tente novamente.',
+                message: errMsg,
                 variant: 'error',
             });
         } else if (res.status_nota === 'fila_contingencia') {
+            failTaskToast('Enviada para contingência', res.ultimo_erro_envio || 'Nota salva na fila para reenvio.');
             renderNetworkRetryBanner(res);
         } else {
+            completeTaskToast('DPS Validada Offline', 'DPS gerada e validada contra o XSD v1.01.', 4500);
             await uiAlert({
                 title: 'DPS Validada Offline',
                 message: 'DPS gerada e validada contra o XSD v1.01 com sucesso.',

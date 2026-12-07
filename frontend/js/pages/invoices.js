@@ -603,8 +603,8 @@ export async function cancelInvoicePrompt(invoiceId, chaveNfse) {
     });
     if (!motivo || motivo.trim().length < 15) return;
     try {
-        showTaskToast('Cancelando NFS-e', 'Gerando, assinando e transmitindo evento e101101...', { autoProgress: true });
-        await api('/adn/nfse/cancelar', 'POST', {
+        showTaskToast('Cancelando NFS-e', 'Processando cancelamento da nota fiscal...', { autoProgress: true });
+        const res = await api('/adn/nfse/cancelar', 'POST', {
             invoice_id: invoiceId,
             chave_nfse: chaveNfse,
             motivo_codigo: 1,
@@ -612,7 +612,21 @@ export async function cancelInvoicePrompt(invoiceId, chaveNfse) {
             transmitir: true,
         });
         await loadInvoices();
-        completeTaskToast('NFS-e Cancelada', 'Evento de cancelamento processado com sucesso.', 4500);
+        const retorno = res?.retorno_adn || {};
+        if (retorno.sucesso === false) {
+            const errMsg = retorno.mensagem || 'Não foi possível transmitir o cancelamento da NFS-e.';
+            failTaskToast('Cancelamento não concluído', errMsg);
+            await uiAlert({ title: 'Cancelamento não concluído', message: errMsg, variant: 'error' });
+            return;
+        }
+        const viaPortal = res?.canal_cancelamento === 'portal_nacional';
+        completeTaskToast(
+            'NFS-e Cancelada',
+            viaPortal
+                ? 'Nota cancelada com sucesso pelo Portal Nacional (usuário e senha).'
+                : 'Evento de cancelamento processado com sucesso.',
+            4500
+        );
     } catch (e) {
         failTaskToast('Erro ao Cancelar NFS-e', e.message);
         await uiAlert({ title: 'Erro ao cancelar NFS-e', message: e.message, variant: 'error' });

@@ -589,7 +589,7 @@ class SincronizarCofreAdnRequest(BaseModel):
 class CancelarNfseRequest(BaseModel):
     client_id: Optional[int] = Field(None, description="ID do cliente cadastrado no banco")
     invoice_id: Optional[int] = Field(None, description="ID da fatura no banco local")
-    ambiente: str = "homologacao"
+    ambiente: Optional[str] = None
     chave_nfse: str = Field(..., description="Chave de acesso de 50 dígitos da NFS-e a cancelar")
     documento_autor: Optional[str] = Field(None, description="CNPJ/CPF do autor (opcional se client_id informado)")
     motivo_codigo: int = Field(1, description="1 - Erro na Emissão; 2 - Serviço não Prestado; 9 - Outros")

@@ -313,117 +313,217 @@ async def process_batch_items(
                         data_competencia=comp_iso,
                     )
 
-                    stage = "reserva de numeração DPS"
-                    if item.numero_dps:
-                        serie = item.serie_dps or (client_cur.serie_dps_padrao or "900")
-                        numero = item.numero_dps
-                        id_dps = item.id_dps or formatar_id_dps(
-                            prestador.get("codigo_municipio", "3201308"),
-                            prestador.get("cnpj") or "",
-                            serie,
-                            numero,
-                        )
-                    else:
-                        serie, numero, id_dps = AdnService.reservar_proximo_numero_dps(
-                            db=db,
-                            client_id=client_cur.id,
-                            serie_dps=item.serie_dps or client_cur.serie_dps_padrao,
-                            codigo_municipio=prestador.get("codigo_municipio"),
-                            documento_prestador=prestador.get("cnpj"),
-                        )
-                        item = db.query(BatchImportItem).filter(BatchImportItem.id == cur_item_id).first()
-
-                    item.serie_dps = serie
-                    item.numero_dps = numero
-                    item.id_dps = id_dps
-                    item.attempts = (item.attempts or 0) + 1
-                    item.status = "PROCESSING"
-                    item.processed_at = _utc_now_naive()
-                    db.add(item)
-                    db.commit()  # Libera transação antes de assinar e chamar ADN
-
-                    # Monta e assina DPS fora da transação de banco
-                    stage = "geração do XML da DPS"
-                    xml_bruto = build_dps_xml(
-                        prestador=prestador,
-                        tomador=tomador,
-                        servico=servico,
-                        tributacao=tributacao_calc,
-                        serie_dps=serie,
-                        numero_dps=numero,
-                        data_competencia=comp_iso,
-                        ambiente=ambiente,
-                        incluir_ibscbs=True,
+                    pode_emitir_portal = bool(
+                        not assinado_com_certificado
+                        and AdnService._client_pode_emitir_via_portal(client_cur)
                     )
-                    stage = "assinatura digital A1"
-                    xml_assinado = signer.sign_xml(xml_bruto, tag_to_sign="infDPS") if signer is not None else xml_bruto
-                    stage = "validação XSD v1.01"
-                    xsd_pos = XsdValidator.validar_dps(xml_assinado)
-                    if not xsd_pos.get("valido"):
-                        item_upd = db.query(BatchImportItem).filter(BatchImportItem.id == cur_item_id).first()
-                        item_upd.status = "REJECTED"
-                        item_upd.last_error = "; ".join(
-                            xsd_pos.get("erros") or ["XML assinado falhou na validação XSD v1.01."]
-                        )[:500]
-                        item_upd.processed_at = _utc_now_naive()
-                        db.add(item_upd)
-                        recompute_batch_counters(db, db.query(BatchImport).filter(BatchImport.id == batch_id).first())
+                    vai_via_portal = bool(
+                        transmitir
+                        and pode_emitir_portal
+                        and str(ambiente).strip().lower() == "producao"
+                    )
+
+                    if vai_via_portal:
+                        stage = "emissão via Portal Nacional"
+                        serie = item.serie_dps or (client_cur.serie_dps_padrao or "900")
+                        numero = item.numero_dps or 0
+                        ts_portal = int(datetime.datetime.now(datetime.UTC).timestamp())
+                        id_dps = item.id_dps or f"PORTAL{clean_digits(prestador.get('cnpj') or '')}{ts_portal}{item.id}"
+                        item.serie_dps = serie
+                        item.numero_dps = numero
+                        item.id_dps = id_dps
+                        item.attempts = (item.attempts or 0) + 1
+                        item.status = "PROCESSING"
+                        item.processed_at = _utc_now_naive()
+                        db.add(item)
                         db.commit()
-                        continue
 
-                    stage = "gravação do XML em disco"
-                    xml_dps_path = AdnService._salvar_xml_disco(xml_assinado, "dps", f"{id_dps}.xml")
+                        xml_dps_path = None
+                        final_status = "RETRY"
+                        ultimo_erro: Optional[str] = None
+                        chave_gerada = item.chave_acesso or id_dps.replace("PORTAL", "").ljust(50, "0")[:50]
+                        xml_nfse_path: Optional[str] = None
+                        pdf_path: Optional[str] = None
+                        inv_status = "dps_gerada"
 
-                    # --- Chamada externa ao ADN sem transação aberta ---
-                    stage = "transmissão ao ADN"
-                    final_status = "RETRY"
-                    ultimo_erro: Optional[str] = None
-                    chave_gerada = item.chave_acesso or id_dps.replace("DPS", "").ljust(50, "0")[:50]
-                    xml_nfse_path: Optional[str] = None
-                    inv_status = "dps_gerada"
-
-                    if transmitir and assinado_com_certificado:
                         try:
-                            adn_client = AdnNfseClient(ambiente=ambiente, cert_pem=cert_pem, key_pem=key_pem)
-                            res_adn = await adn_client.emitir_dps(xml_assinado)
-                            sc = int(res_adn.get("status_code") or 0)
-                            has_transport_err = bool(res_adn.get("erro") or res_adn.get("erro_transporte"))
-
-                            if res_adn.get("sucesso"):
+                            dados_portal = AdnService._montar_dados_portal(
+                                prestador=prestador,
+                                tomador=tomador,
+                                servico=servico,
+                                tributacao_calc=tributacao_calc,
+                                data_competencia=comp_iso,
+                            )
+                            res_portal = await AdnService._emitir_via_portal_nacional(client_cur, dados_portal)
+                            sc_portal = int(res_portal.get("status_code") or 0)
+                            if res_portal.get("sucesso"):
                                 final_status = "AUTHORIZED"
                                 inv_status = "gerada"
-                                chave_gerada = res_adn.get("chave_acesso") or chave_gerada
-                                if res_adn.get("nfse_xml"):
-                                    xml_nfse_path = AdnService._salvar_xml_disco(
-                                        res_adn["nfse_xml"], "nfse", f"{chave_gerada}.xml"
-                                    )
-                            elif 400 <= sc < 500 and not has_transport_err:
+                                chave_gerada = res_portal.get("chave_acesso") or chave_gerada
+                                xml_nfse_path = res_portal.get("xml_path")
+                                pdf_path = res_portal.get("pdf_path")
+                            elif 400 <= sc_portal < 500 and not res_portal.get("erro_transporte"):
                                 final_status = "REJECTED"
                                 inv_status = "rejeitada"
-                                ultimo_erro = _extract_adn_error(res_adn)
+                                ultimo_erro = str(res_portal.get("mensagem") or "Rejeitada pelo Portal Nacional.")
                             else:
-                                # Falha de transporte/timeout/5xx após envio: resultado desconhecido (exige consulta prévia)
                                 final_status = "UNKNOWN"
                                 inv_status = "fila_contingencia"
-                                ultimo_erro = (
-                                    f"Resultado incerto após transmissão ({_extract_adn_error(res_adn)}). "
-                                    "Consulte o ADN antes de reenviar."
+                                ultimo_erro = str(
+                                    res_portal.get("mensagem")
+                                    or "Falha de comunicação com o Portal Nacional."
                                 )
                         except Exception as exc:
                             final_status = "UNKNOWN"
                             inv_status = "fila_contingencia"
-                            ultimo_erro = f"Falha de comunicação com resultado incerto: {exc}"
-                    elif transmitir and not assinado_com_certificado:
-                        final_status = "RETRY"
-                        inv_status = "fila_contingencia"
-                        ultimo_erro = "Certificado A1 (.pfx) não configurado no prestador."
-                    else:
-                        final_status = "RETRY"
-                        inv_status = "dps_gerada"
-                        ultimo_erro = "DPS gerada localmente sem transmissão (transmitir=False)."
+                            ultimo_erro = f"Falha de comunicação com o Portal Nacional: {exc}"
 
-                    xml_principal = xml_nfse_path or xml_dps_path
-                    pdf_path = AdnService._gerar_pdf_danfse(xml_principal, chave_gerada, status="NORMAL")
+                        if not pdf_path and xml_nfse_path:
+                            pdf_path = AdnService._gerar_pdf_danfse(xml_nfse_path, chave_gerada, status="NORMAL")
+                    else:
+                        stage = "reserva de numeração DPS"
+                        if item.numero_dps:
+                            serie = item.serie_dps or (client_cur.serie_dps_padrao or "900")
+                            numero = item.numero_dps
+                            id_dps = item.id_dps or formatar_id_dps(
+                                prestador.get("codigo_municipio", "3201308"),
+                                prestador.get("cnpj") or "",
+                                serie,
+                                numero,
+                            )
+                        else:
+                            serie, numero, id_dps = AdnService.reservar_proximo_numero_dps(
+                                db=db,
+                                client_id=client_cur.id,
+                                serie_dps=item.serie_dps or client_cur.serie_dps_padrao,
+                                codigo_municipio=prestador.get("codigo_municipio"),
+                                documento_prestador=prestador.get("cnpj"),
+                            )
+                            item = db.query(BatchImportItem).filter(BatchImportItem.id == cur_item_id).first()
+
+                        item.serie_dps = serie
+                        item.numero_dps = numero
+                        item.id_dps = id_dps
+                        item.attempts = (item.attempts or 0) + 1
+                        item.status = "PROCESSING"
+                        item.processed_at = _utc_now_naive()
+                        db.add(item)
+                        db.commit()  # Libera transação antes de assinar e chamar ADN
+
+                        # Monta e assina DPS fora da transação de banco
+                        stage = "geração do XML da DPS"
+                        xml_bruto = build_dps_xml(
+                            prestador=prestador,
+                            tomador=tomador,
+                            servico=servico,
+                            tributacao=tributacao_calc,
+                            serie_dps=serie,
+                            numero_dps=numero,
+                            data_competencia=comp_iso,
+                            ambiente=ambiente,
+                            incluir_ibscbs=True,
+                        )
+                        stage = "assinatura digital A1"
+                        xml_assinado = signer.sign_xml(xml_bruto, tag_to_sign="infDPS") if signer is not None else xml_bruto
+                        stage = "validação XSD v1.01"
+                        xsd_pos = XsdValidator.validar_dps(xml_assinado)
+                        if not xsd_pos.get("valido"):
+                            item_upd = db.query(BatchImportItem).filter(BatchImportItem.id == cur_item_id).first()
+                            item_upd.status = "REJECTED"
+                            item_upd.last_error = "; ".join(
+                                xsd_pos.get("erros") or ["XML assinado falhou na validação XSD v1.01."]
+                            )[:500]
+                            item_upd.processed_at = _utc_now_naive()
+                            db.add(item_upd)
+                            recompute_batch_counters(db, db.query(BatchImport).filter(BatchImport.id == batch_id).first())
+                            db.commit()
+                            continue
+
+                        stage = "gravação do XML em disco"
+                        xml_dps_path = AdnService._salvar_xml_disco(xml_assinado, "dps", f"{id_dps}.xml")
+
+                        # --- Chamada externa ao ADN sem transação aberta ---
+                        stage = "transmissão ao ADN"
+                        final_status = "RETRY"
+                        ultimo_erro = None
+                        chave_gerada = item.chave_acesso or id_dps.replace("DPS", "").ljust(50, "0")[:50]
+                        xml_nfse_path = None
+                        inv_status = "dps_gerada"
+
+                        if transmitir and assinado_com_certificado:
+                            try:
+                                adn_client = AdnNfseClient(ambiente=ambiente, cert_pem=cert_pem, key_pem=key_pem)
+                                res_adn: Dict[str, Any] = {}
+                                sc = 0
+                                for rate_attempt in range(3):
+                                    res_adn = await adn_client.emitir_dps(xml_assinado)
+                                    sc = int(res_adn.get("status_code") or 0)
+                                    if sc != 429 or rate_attempt >= 2:
+                                        break
+                                    wait_s = min(15.0, float(2 ** (rate_attempt + 1)))
+                                    logger.warning(
+                                        "SEFIN retornou HTTP 429 no item %s do lote %s; aguardando %.1fs (tentativa %d/3).",
+                                        cur_item_id,
+                                        batch_id,
+                                        wait_s,
+                                        rate_attempt + 1,
+                                    )
+                                    await asyncio.sleep(wait_s)
+                                has_transport_err = bool(res_adn.get("erro") or res_adn.get("erro_transporte"))
+
+                                if res_adn.get("sucesso"):
+                                    final_status = "AUTHORIZED"
+                                    inv_status = "gerada"
+                                    chave_gerada = res_adn.get("chave_acesso") or chave_gerada
+                                    if res_adn.get("nfse_xml"):
+                                        xml_nfse_path = AdnService._salvar_xml_disco(
+                                            res_adn["nfse_xml"], "nfse", f"{chave_gerada}.xml"
+                                        )
+                                elif sc == 429:
+                                    final_status = "RETRY"
+                                    inv_status = "fila_contingencia"
+                                    ultimo_erro = (
+                                        "Limite de requisições da SEFIN/ADN atingido (HTTP 429). "
+                                        "Aguarde alguns instantes e clique em Reprocessar."
+                                    )
+                                elif 400 <= sc < 500 and not has_transport_err:
+                                    final_status = "REJECTED"
+                                    inv_status = "rejeitada"
+                                    ultimo_erro = _extract_adn_error(res_adn)
+                                else:
+                                    # Falha de transporte/timeout/5xx após envio: resultado desconhecido (exige consulta prévia)
+                                    final_status = "UNKNOWN"
+                                    inv_status = "fila_contingencia"
+                                    ultimo_erro = (
+                                        f"Resultado incerto após transmissão ({_extract_adn_error(res_adn)}). "
+                                        "Consulte o ADN antes de reenviar."
+                                    )
+                            except Exception as exc:
+                                final_status = "UNKNOWN"
+                                inv_status = "fila_contingencia"
+                                ultimo_erro = f"Falha de comunicação com resultado incerto: {exc}"
+                        elif transmitir and not assinado_com_certificado and pode_emitir_portal:
+                            final_status = "REJECTED"
+                            inv_status = "rejeitada"
+                            ultimo_erro = (
+                                "Emissão em lote via Portal Nacional (usuário e senha, sem certificado A1) "
+                                "está disponível apenas no ambiente de produção."
+                            )
+                        elif transmitir and not assinado_com_certificado:
+                            final_status = "RETRY"
+                            inv_status = "fila_contingencia"
+                            ultimo_erro = (
+                                "Configure o usuário e senha do Portal Nacional no cadastro do MEI (ou um Certificado A1) para transmitir."
+                                if str(prestador.get("regime") or "").lower() == "mei"
+                                else "Certificado A1 (.pfx) não configurado no prestador."
+                            )
+                        else:
+                            final_status = "RETRY"
+                            inv_status = "dps_gerada"
+                            ultimo_erro = "DPS gerada localmente sem transmissão (transmitir=False)."
+
+                        xml_principal = xml_nfse_path or xml_dps_path
+                        pdf_path = AdnService._gerar_pdf_danfse(xml_principal, chave_gerada, status="NORMAL")
 
                     # --- Transação 2: persiste resultado no item e na Invoice ---
                     stage = "persistência do resultado"

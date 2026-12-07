@@ -305,12 +305,21 @@ export async function processActiveBatch() {
 
     try {
         showTaskToast('Processando Lote', `Emitindo ${itemIdsToProcess.length} nota(s) sequencialmente...`, { autoProgress: true });
-        await api(`/batch-emission/${activeBatchId}/process`, 'POST', {
+        const res = await api(`/batch-emission/${activeBatchId}/process`, 'POST', {
             item_ids: itemIdsToProcess,
             transmitir,
             enviar_email: enviarEmail,
         });
-        completeTaskToast('Lote Processado', `${itemIdsToProcess.length} nota(s) processada(s).`, 4500);
+        const aut = Number(res?.authorized_items ?? 0);
+        const rej = Number(res?.rejected_items ?? 0);
+        const unk = Number(res?.unknown_items ?? 0);
+        if (transmitir && aut === 0 && (rej > 0 || unk > 0)) {
+            failTaskToast('Lote com Falhas', `0 autorizadas · ${rej} rejeitada(s) · ${unk} pendente(s)/incerta(s).`);
+        } else if (rej > 0 || unk > 0) {
+            completeTaskToast('Lote Processado Parcialmente', `Autorizadas: ${aut} · Rejeitadas: ${rej} · Pendentes: ${unk}`, 5500);
+        } else {
+            completeTaskToast('Lote Processado', `${aut || itemIdsToProcess.length} nota(s) processada(s) com sucesso.`, 4500);
+        }
         await loadBatchImports();
         await openBatchDetail(activeBatchId);
         await window.App?.loadFilaContingencia?.();

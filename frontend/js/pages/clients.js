@@ -436,6 +436,13 @@ export function toggleAuthType() {
     const authCert = document.getElementById('auth-cert');
     if (authPortal) authPortal.style.display = authType === 'portal' ? 'grid' : 'none';
     if (authCert) authCert.style.display = authType === 'cert' ? 'grid' : 'none';
+    // Emissão/cancelamento via Portal Nacional (sem certificado A1) opera apenas em Produção
+    const isEditing = Boolean((document.getElementById('c-id')?.value || '').trim());
+    const ambEl = document.getElementById('c-ambiente');
+    if (!isEditing && authType === 'portal' && ambEl && ambEl.value !== 'producao') {
+        ambEl.value = 'producao';
+        ambEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
 }
 
 export function addPathTag(tag) {

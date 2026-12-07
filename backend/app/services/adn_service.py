@@ -1482,6 +1482,95 @@ class AdnService:
                 close()
 
     @staticmethod
+    def _executar_cancelamento_portal(
+        nfse_client: Any,
+        chave_acesso: str,
+        motivo_codigo: str,
+        justificativa: str,
+    ) -> Dict[str, Any]:
+        """Executa (de forma síncrona) o cancelamento de NFS-e no Portal Nacional via `pynfse`."""
+        from pynfse.cliente_nfse import FalhaAutenticacaoError
+        from pynfse.portal_emitter import EmissorPortalNfse, ErroPortalEmissaoError
+
+        emissor = EmissorPortalNfse(nfse_client)
+        try:
+            res = emissor.cancelar_nfse(
+                chave_acesso=chave_acesso,
+                motivo_codigo=motivo_codigo,
+                justificativa=justificativa,
+            )
+        except FalhaAutenticacaoError as exc:
+            return {
+                "sucesso": False,
+                "canal": "portal_nacional",
+                "status_code": 401,
+                "mensagem": f"Usuário ou senha do Portal Nacional inválidos: {exc}",
+                "erros": [],
+            }
+        except ErroPortalEmissaoError as exc:
+            return {
+                "sucesso": False,
+                "canal": "portal_nacional",
+                "status_code": 400,
+                "etapa": exc.etapa,
+                "mensagem": f"Portal Nacional: {exc}",
+                "erros": list(exc.erros_validacao or []),
+            }
+        except ValueError as exc:
+            return {
+                "sucesso": False,
+                "canal": "portal_nacional",
+                "status_code": 400,
+                "mensagem": str(exc),
+                "erros": [],
+            }
+        except Exception as exc:
+            return {
+                "sucesso": False,
+                "canal": "portal_nacional",
+                "status_code": 0,
+                "erro_transporte": True,
+                "mensagem": f"Falha de comunicação com o Portal Nacional ao cancelar: {exc}",
+                "erros": [],
+            }
+
+        return {
+            "sucesso": True,
+            "canal": "portal_nacional",
+            "status_code": 200,
+            "chave_acesso": res.chave_acesso,
+            "chave_portal": res.chave_portal,
+            "mensagem": res.mensagem or "NFS-e cancelada com sucesso via Portal Nacional (usuário e senha).",
+        }
+
+    @classmethod
+    async def _cancelar_via_portal_nacional(
+        cls,
+        client_db: Client,
+        chave_acesso: str,
+        motivo_codigo: str,
+        justificativa: str,
+    ) -> Dict[str, Any]:
+        """Cancela a NFS-e pelo Portal Nacional em thread separada (o scraper é síncrono)."""
+        import asyncio
+
+        from app.api.deps import get_nfse_client
+
+        nfse_client = get_nfse_client(client_db)
+        try:
+            return await asyncio.to_thread(
+                cls._executar_cancelamento_portal,
+                nfse_client,
+                chave_acesso,
+                motivo_codigo,
+                justificativa,
+            )
+        finally:
+            close = getattr(nfse_client, "close", None)
+            if callable(close):
+                close()
+
+    @staticmethod
     def _resolver_tomador_e_servico(
         db: Session,
         customer_id: Optional[int],
@@ -1790,7 +1879,13 @@ class AdnService:
                         foi_rejeitada = True
         elif req.transmitir and not assinado_com_certificado:
             foi_para_contingencia = True
-            ultimo_erro_envio = "Aguardando certificado A1 para assinatura e transmissão."
+            if regime_prest == "mei":
+                ultimo_erro_envio = (
+                    "Configure o usuário (CNPJ) e senha do Portal Nacional no cadastro da empresa MEI "
+                    "(ou um Certificado A1) para transmitir a NFS-e."
+                )
+            else:
+                ultimo_erro_envio = "Aguardando certificado A1 para assinatura e transmissão."
 
         usar_emission_queue = bool(
             client_db is not None
@@ -1804,7 +1899,8 @@ class AdnService:
                 client_db.ultimo_numero_dps = int(numero)
                 db.add(client_db)
                 db.commit()
-            canal_fila = "portal_mei" if vai_via_portal else "adn"
+            usa_canal_portal = bool(not assinado_com_certificado and cls._client_pode_emitir_via_portal(client_db))
+            canal_fila = "portal_mei" if (vai_via_portal or usa_canal_portal) else "adn"
             permanent_reason = None
             if canal_fila == "portal_mei" and str(ambiente).strip().lower() != "producao":
                 permanent_reason = ultimo_erro_envio
@@ -2164,14 +2260,18 @@ class AdnService:
                 )
 
         effective_client_id = req.client_id or (invoice_db.client_id if invoice_db else None)
+        ambiente_efetivo = req.ambiente or (invoice_db.ambiente if invoice_db and invoice_db.ambiente else "")
         client_db, prestador, signer, ambiente = cls._resolver_prestador_e_certificado(
             db=db,
             client_id=effective_client_id,
             prestador_payload=None,
             cert_b64=req.certificado_pfx_b64,
             cert_password=req.senha_certificado,
-            ambiente_req=req.ambiente,
+            ambiente_req=ambiente_efetivo,
         )
+        if not req.ambiente and signer is None and cls._client_pode_emitir_via_portal(client_db):
+            ambiente = "producao"
+            prestador["ambiente"] = "producao"
 
         doc_autor = clean_digits(req.documento_autor or prestador.get("cnpj") or "")
         if not doc_autor:
@@ -2221,7 +2321,9 @@ class AdnService:
             "status_code": 0,
             "mensagem": "Evento de cancelamento gerado e validado localmente (modo simulação ou transmitir=False).",
         }
+        canal_cancelamento: Optional[str] = None
         if req.transmitir and assinado_com_certificado:
+            canal_cancelamento = "adn"
             try:
                 adn_client = AdnNfseClient(ambiente=ambiente, cert_pem=cert_pem, key_pem=key_pem)
                 resultado_adn = await adn_client.enviar_evento(xml_assinado, chave_nfse=chave_limpa)
@@ -2233,11 +2335,36 @@ class AdnService:
                     "mensagem": f"Falha de rede/conexão ao transmitir cancelamento ao ADN: {exc}",
                     "erro": str(exc),
                 }
+        elif req.transmitir and not assinado_com_certificado and cls._client_pode_emitir_via_portal(client_db):
+            canal_cancelamento = "portal_nacional"
+            if str(ambiente).strip().lower() != "producao":
+                resultado_adn = {
+                    "sucesso": False,
+                    "canal": "portal_nacional",
+                    "status_code": 400,
+                    "mensagem": (
+                        "Cancelamento via Portal Nacional (usuário e senha, sem certificado A1) está disponível "
+                        "apenas no ambiente de produção."
+                    ),
+                }
+            else:
+                resultado_adn = await cls._cancelar_via_portal_nacional(
+                    client_db=client_db,
+                    chave_acesso=chave_limpa,
+                    motivo_codigo=str(req.motivo_codigo),
+                    justificativa=req.motivo_descricao,
+                )
         elif req.transmitir and not assinado_com_certificado:
+            regime_canc = str(prestador.get("regime") or "normal").strip().lower()
             resultado_adn = {
                 "sucesso": False,
                 "status_code": 0,
-                "mensagem": "Certificado A1 (.pfx) não configurado ou não informado para transmitir o cancelamento.",
+                "mensagem": (
+                    "Configure o usuário (CNPJ) e senha do Portal Nacional no cadastro da empresa MEI "
+                    "(ou um Certificado A1) para transmitir o cancelamento."
+                    if regime_canc == "mei"
+                    else "Certificado A1 (.pfx) não configurado ou não informado para transmitir o cancelamento."
+                ),
             }
 
         if invoice_db and (not req.transmitir or resultado_adn.get("sucesso")):
@@ -2278,6 +2405,7 @@ class AdnService:
             "chave_nfse": chave_limpa,
             "invoice_id": invoice_db.id if invoice_db else None,
             "assinado_com_certificado": assinado_com_certificado,
+            "canal_cancelamento": canal_cancelamento,
             "validacao_xsd": validacao_pos,
             "xml_evento_path": xml_evento_path,
             "xml_evento": xml_bruto,
