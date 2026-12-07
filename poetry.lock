@@ -1988,7 +1988,7 @@ dev = ["Pygments (==2.20.0)", "coverage (==7.14.0)", "iniconfig (==2.3.0)", "pac
 type = "git"
 url = "https://github.com/cleitonleonel/emissor_nfse.git"
 reference = "HEAD"
-resolved_reference = "600899bbb014f22783bd714767c96242a5fc845a"
+resolved_reference = "7b375c782e4d584e8b8507808335a4e9e007dc34"
 
 [[package]]
 name = "pytest"
