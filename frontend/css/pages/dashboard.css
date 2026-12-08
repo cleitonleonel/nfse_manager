@@ -201,6 +201,38 @@
   font-size: 12.5px;
 }
 
+.split-sim-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+}
+
+.split-sim-field {
+  flex: 0 1 110px;
+  min-width: 96px;
+}
+
+.split-sim-field--wide {
+  flex: 1 1 200px;
+  min-width: 170px;
+}
+
+.split-sim-field .form-label {
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+
+.split-sim-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
 .comp-header-row {
   display: flex;
   justify-content: space-between;

@@ -1001,4 +1001,28 @@ def create_mcp_server(
         )
         return await api.post(f"/api/emission-queue/{qid}/retry", json_body={})
 
+    @mcp.tool()
+    async def get_apuracao_split_payment(
+        competencia: Optional[str] = None,
+        client_id: Optional[int] = None,
+        aliquota_cbs: float = 8.80,
+        aliquota_ibs: float = 17.70,
+        faturamento_simulado: Optional[float] = None,
+        compras_simuladas: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """Calcula Apuração Assistida IBS/CBS (Débitos × Créditos) e projeta impacto de fluxo de caixa do Split Payment (2026–2033+)."""
+        return await api.get(
+            "/api/reports/apuracao-split",
+            params=_strip_none(
+                {
+                    "competencia": competencia,
+                    "client_id": client_id,
+                    "aliquota_cbs": aliquota_cbs,
+                    "aliquota_ibs": aliquota_ibs,
+                    "faturamento_simulado": faturamento_simulado,
+                    "compras_simuladas": compras_simuladas,
+                }
+            ),
+        )
+
     return mcp

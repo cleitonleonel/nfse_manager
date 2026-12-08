@@ -118,6 +118,83 @@
     </div>
   </details>
 
+  <!-- APURAÇÃO ASSISTIDA IBS/CBS & SIMULADOR SPLIT PAYMENT (LC 214/2025) -->
+  <details class="collapsible-section" id="apuracao-split-card">
+    <summary class="collapsible-section__summary">
+      <span class="collapsible-section__title-wrap">
+        <span>Apuração Assistida IBS/CBS &amp; Simulador Split Payment</span>
+        <span class="collapsible-section__meta" id="split-summary-inline">LC 214/2025 · Débitos × Créditos e impacto de caixa 2026–2033</span>
+      </span>
+      <svg class="collapsible-section__chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+    </summary>
+    <div class="collapsible-section__body">
+      <div id="split-regime-banner" style="display:none; margin-bottom:12px; padding:10px 12px; border-radius:8px; background:var(--bg3); border:1px solid var(--border2); font-size:12.5px; color:var(--text2);"></div>
+
+      <div id="split-apuracao-grid" class="comp-summary-grid" style="margin-bottom:14px;">
+        <div style="color:var(--text3);">Carregando apuração IBS/CBS...</div>
+      </div>
+
+      <div class="split-sim-toolbar">
+        <div class="split-sim-field">
+          <label class="form-label" for="split-aliq-cbs">CBS Ref. (%)</label>
+          <input type="number" step="0.1" min="0" max="30" class="form-input form-input-sm" id="split-aliq-cbs" value="8.8">
+        </div>
+        <div class="split-sim-field">
+          <label class="form-label" for="split-aliq-ibs">IBS Ref. (%)</label>
+          <input type="number" step="0.1" min="0" max="30" class="form-input form-input-sm" id="split-aliq-ibs" value="17.7">
+        </div>
+        <div class="split-sim-field split-sim-field--wide">
+          <label class="form-label" for="split-fat-override">Faturamento Mensal (R$ — opcional)</label>
+          <input type="number" step="100" min="0" class="form-input form-input-sm" id="split-fat-override" placeholder="Usa faturamento real da competência">
+        </div>
+        <div class="split-sim-field split-sim-field--wide">
+          <label class="form-label" for="split-comp-override">Serviços Tomados / Crédito (R$ — opcional)</label>
+          <input type="number" step="100" min="0" class="form-input form-input-sm" id="split-comp-override" placeholder="Usa notas recebidas da competência">
+        </div>
+        <div class="split-sim-actions">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="App.loadApuracaoSplitReport()">Simular Fluxo</button>
+        </div>
+      </div>
+
+      <div class="tbl-container tbl-scroll-desktop" style="margin-top:12px;">
+        <table class="tbl" id="split-scenarios-table">
+          <thead>
+            <tr>
+              <th>Período</th>
+              <th>Alíquota (CBS + IBS)</th>
+              <th>Split Simplificado (Retido)</th>
+              <th>Caixa Líq. (Simplificado)</th>
+              <th>Split Inteligente (c/ Créditos)</th>
+              <th>Caixa Líq. (Inteligente)</th>
+            </tr>
+          </thead>
+          <tbody id="split-scenarios-tbody">
+            <tr><td colspan="6" style="text-align:center; color:var(--text3); padding:14px;">Carregando projeção 2026–2033...</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div id="split-auditoria-wrap" style="display:none; margin-top:14px;">
+        <div style="font-size:12.5px; font-weight:600; margin-bottom:8px; color:var(--text);">Auditoria de Elegibilidade de Crédito — Notas Recebidas</div>
+        <div class="tbl-container tbl-scroll-desktop">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th>Nota</th>
+                <th>Emissão</th>
+                <th>Valor</th>
+                <th>CST</th>
+                <th>IBS + CBS</th>
+                <th>Elegibilidade</th>
+              </tr>
+            </thead>
+            <tbody id="split-auditoria-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </details>
+
   <!-- LISTA DE NOTAS -->
   <div class="card flex-card">
     <!-- BARRA CONTEXTUAL DE SELEÇÃO EM LOTE (exibida apenas quando >= 1 nota marcada) -->

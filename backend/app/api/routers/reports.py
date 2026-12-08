@@ -15,13 +15,14 @@ import openpyxl
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.permissions import assert_client_access, filter_query_by_allowed_clients
+from app.api.permissions import assert_client_access, filter_query_by_allowed_clients, get_allowed_client_ids
 from app.api.routers.auth import get_current_user
 from app.constants import DEFAULT_PERIOD, PERIOD_DAYS_MAP
 from app.core.config import resolve_storage_path
 from app.database import get_db
 from app.models import Client, Invoice, User
 from app.services.email_service import EmailService
+from app.services.split_payment_service import calcular_apuracao_e_split_payment
 
 router = APIRouter(prefix="/api/reports", tags=["reports"], dependencies=[Depends(get_current_user)])
 
@@ -734,3 +735,35 @@ def email_accountant_package(
         "filename": filename,
         "resumo": resumo,
     }
+
+
+@router.get("/apuracao-split")
+def get_apuracao_split_payment(
+    competencia: Optional[str] = Query(None, description="Competência YYYY-MM (padrão: mês atual)"),
+    client_id: Optional[int] = Query(None, description="ID da empresa (opcional; se omitido consolida empresas permitidas)"),
+    aliquota_cbs: float = Query(8.80, ge=0.0, le=30.0, description="Alíquota de referência CBS (%) para 2027+"),
+    aliquota_ibs: float = Query(17.70, ge=0.0, le=30.0, description="Alíquota de referência IBS (%) para 2029–2033+"),
+    faturamento_simulado: Optional[float] = Query(None, ge=0.0, description="Faturamento mensal opcional para simulação livre"),
+    compras_simuladas: Optional[float] = Query(None, ge=0.0, description="Serviços/compras tomados opcionais para simulação livre"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Retorna Apuração Assistida IBS/CBS (Débitos × Créditos) e Simulador de Fluxo de Caixa Split Payment (2026–2033+)."""
+    comp_alvo = (competencia or datetime.datetime.now(datetime.UTC).strftime("%Y-%m")).strip()
+    if not re.match(r"^\d{4}-\d{2}$", comp_alvo):
+        raise HTTPException(status_code=400, detail="Competência inválida. Informe no formato YYYY-MM (ex: 2026-12).")
+
+    if client_id is not None:
+        assert_client_access(db, current_user, client_id)
+
+    allowed_ids = get_allowed_client_ids(db, current_user)
+    return calcular_apuracao_e_split_payment(
+        db=db,
+        allowed_client_ids=allowed_ids,
+        competencia=comp_alvo,
+        client_id=client_id,
+        aliquota_cbs_ref=aliquota_cbs,
+        aliquota_ibs_ref=aliquota_ibs,
+        faturamento_simulado=faturamento_simulado,
+        compras_simuladas=compras_simuladas,
+    )

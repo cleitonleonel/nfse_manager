@@ -771,8 +771,138 @@ export async function loadCompetenciaReport() {
             const ativasVal = fmt(r.total_emitidas_bruto || 0);
             inlineSummary.textContent = `${formatCompetenciaLabel(competencia)} · ${ativasCnt} emitida(s) · ${ativasVal}`;
         }
+        loadApuracaoSplitReport();
     } catch (e) {
         grid.innerHTML = `<div style="color:var(--red); font-size:12px;">Erro ao carregar competência: ${escapeAttr(e.message)}</div>`;
+    }
+}
+
+export async function loadApuracaoSplitReport() {
+    const grid = document.getElementById('split-apuracao-grid');
+    const tbody = document.getElementById('split-scenarios-tbody');
+    if (!grid || !tbody) return;
+
+    const competencia = document.getElementById('comp-month')?.value || new Date().toISOString().slice(0, 7);
+    const clientId = state.getGlobalClientId();
+    const aliqCbs = document.getElementById('split-aliq-cbs')?.value || '8.8';
+    const aliqIbs = document.getElementById('split-aliq-ibs')?.value || '17.7';
+    const fatOverride = (document.getElementById('split-fat-override')?.value || '').trim();
+    const compOverride = (document.getElementById('split-comp-override')?.value || '').trim();
+
+    const qs = new URLSearchParams({
+        competencia,
+        aliquota_cbs: aliqCbs,
+        aliquota_ibs: aliqIbs,
+    });
+    if (clientId) qs.set('client_id', String(clientId));
+    if (fatOverride !== '') qs.set('faturamento_simulado', fatOverride);
+    if (compOverride !== '') qs.set('compras_simuladas', compOverride);
+
+    try {
+        const res = await api(`/reports/apuracao-split?${qs.toString()}`);
+        const ap = res.apuracao || {};
+        const sim = res.simulacao_split_payment || {};
+        const reg = res.client_regime_info || {};
+        const fmt = v => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v || 0);
+        const fmtPct = v => `${Number(v || 0).toFixed(2).replace('.', ',')}%`;
+
+        const banner = document.getElementById('split-regime-banner');
+        if (banner) {
+            if (reg.aviso_regime) {
+                banner.style.display = 'block';
+                banner.textContent = reg.aviso_regime;
+            } else {
+                banner.style.display = 'none';
+            }
+        }
+
+        const situacaoLabel = ap.situacao === 'a_recolher'
+            ? 'A recolher'
+            : (ap.situacao === 'saldo_credor' ? 'Saldo credor' : 'Zerado');
+        const saldoColor = ap.situacao === 'a_recolher'
+            ? 'var(--amber, #f59e0b)'
+            : (ap.situacao === 'saldo_credor' ? 'var(--green)' : 'var(--text)');
+
+        grid.innerHTML = `
+            <div style="padding:10px 12px; border-radius:8px; background:var(--bg3); border:1px solid var(--border);">
+              <div style="color:var(--text3); font-size:11px;">Débitos IBS/CBS (${ap.emitidas_ativas || 0} emitidas)</div>
+              <div style="font-weight:700; font-size:14px; color:var(--text);">${fmt(ap.debito_total)}</div>
+              <div style="color:var(--text3); font-size:11px;">IBS: ${fmt(ap.debito_ibs)} | CBS: ${fmt(ap.debito_cbs)}</div>
+            </div>
+            <div style="padding:10px 12px; border-radius:8px; background:var(--bg3); border:1px solid var(--border);">
+              <div style="color:var(--text3); font-size:11px;">Créditos Elegíveis (${ap.recebidas_elegiveis || 0}/${ap.recebidas_ativas || 0} receb.)</div>
+              <div style="font-weight:700; font-size:14px; color:var(--green);">${fmt(ap.credito_total)}</div>
+              <div style="color:var(--text3); font-size:11px;">IBS: ${fmt(ap.credito_ibs)} | CBS: ${fmt(ap.credito_cbs)}</div>
+            </div>
+            <div style="padding:10px 12px; border-radius:8px; background:var(--bg3); border:1px solid var(--border);">
+              <div style="color:var(--text3); font-size:11px;">Saldo Apuração Assistida (${situacaoLabel})</div>
+              <div style="font-weight:700; font-size:14px; color:${saldoColor};">${fmt(Math.abs(ap.saldo_total || 0))}</div>
+              <div style="color:var(--text3); font-size:11px;">IBS: ${fmt(ap.saldo_ibs)} | CBS: ${fmt(ap.saldo_cbs)}</div>
+            </div>
+            <div style="padding:10px 12px; border-radius:8px; background:var(--bg3); border:1px solid var(--border);">
+              <div style="color:var(--text3); font-size:11px;">Base Simulada Split Payment</div>
+              <div style="font-weight:700; font-size:14px; color:var(--accent);">${fmt(sim.faturamento_base)}</div>
+              <div style="color:var(--text3); font-size:11px;">Créditos base: ${fmt(sim.compras_creditaveis_base)}</div>
+            </div>
+        `;
+
+        const cenarios = Array.isArray(sim.cenarios) ? sim.cenarios : [];
+        const cen2027 = cenarios.find(c => c.periodo === '2027–2028');
+        const inlineEl = document.getElementById('split-summary-inline');
+        if (inlineEl) {
+            const impact27 = cen2027 ? fmt(cen2027.retencao_simplificada) : fmt(0);
+            inlineEl.textContent = `Saldo IBS/CBS: ${fmt(ap.saldo_total)} · Split 2027 est.: ${impact27}/mês`;
+        }
+
+        tbody.innerHTML = cenarios.map(c => `
+            <tr>
+              <td>
+                <strong>${escapeAttr(c.periodo)}</strong>
+                <div style="font-size:11px; color:var(--text3);">${escapeAttr(c.descricao)}</div>
+              </td>
+              <td style="font-family:var(--mono); font-size:12px;">
+                <strong>${fmtPct(c.aliquota_total)}</strong>
+                <div style="font-size:11px; color:var(--text3);">CBS ${fmtPct(c.aliquota_cbs)} + IBS ${fmtPct(c.aliquota_ibs)}</div>
+              </td>
+              <td style="font-family:var(--mono); font-size:12px; color:${c.retencao_efetiva ? 'var(--amber, #f59e0b)' : 'var(--text3)'};">
+                ${c.retencao_efetiva ? fmt(c.retencao_simplificada) : 'R$ 0,00 (teste)'}
+              </td>
+              <td style="font-family:var(--mono); font-size:12px;">${fmt(c.caixa_liquido_simplificado)}</td>
+              <td style="font-family:var(--mono); font-size:12px; color:var(--accent);">
+                ${c.retencao_efetiva ? fmt(c.retencao_inteligente) : 'R$ 0,00 (teste)'}
+                ${c.economia_caixa_inteligente > 0 ? `<div style="font-size:10.5px; color:var(--green);">-${fmt(c.economia_caixa_inteligente)} c/ crédito</div>` : ''}
+              </td>
+              <td style="font-family:var(--mono); font-size:12px; font-weight:600; color:var(--green);">${fmt(c.caixa_liquido_inteligente)}</td>
+            </tr>
+        `).join('');
+
+        const audWrap = document.getElementById('split-auditoria-wrap');
+        const audBody = document.getElementById('split-auditoria-tbody');
+        const audList = Array.isArray(res.auditoria_recebidas) ? res.auditoria_recebidas : [];
+        if (audWrap && audBody) {
+            if (audList.length > 0) {
+                audWrap.style.display = 'block';
+                audBody.innerHTML = audList.map(item => `
+                    <tr>
+                      <td style="font-family:var(--mono); font-size:12px;">#${escapeAttr(item.numero)}</td>
+                      <td style="font-size:12px;">${escapeAttr(item.data_emissao)}</td>
+                      <td style="font-family:var(--mono); font-size:12px;">${fmt(item.valor)}</td>
+                      <td style="font-family:var(--mono); font-size:12px;">${escapeAttr(item.cst_ibscbs)}</td>
+                      <td style="font-family:var(--mono); font-size:12px;">${fmt((item.valor_ibs || 0) + (item.valor_cbs || 0))}</td>
+                      <td>
+                        <span class="badge ${item.elegivel_credito ? 'badge-success' : 'badge-warning'}" style="font-size:11px;">
+                          ${item.elegivel_credito ? 'Elegível' : 'Sem crédito'}
+                        </span>
+                        <div style="font-size:11px; color:var(--text3); margin-top:2px;">${escapeAttr(item.motivo_credito)}</div>
+                      </td>
+                    </tr>
+                `).join('');
+            } else {
+                audWrap.style.display = 'none';
+            }
+        }
+    } catch (e) {
+        grid.innerHTML = `<div style="color:var(--red); font-size:12px;">Erro ao carregar apuração IBS/CBS: ${escapeAttr(e.message)}</div>`;
     }
 }
 
