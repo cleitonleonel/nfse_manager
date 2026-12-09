@@ -123,10 +123,10 @@ async def test_lookup_service_cep_and_cnpj_all_providers_and_cache():
         c1 = await LookupService.consultar_cnpj("19.495.981/0001-13")
         assert c1["regime_tributario"] == "simples"
         assert c1["codigo_municipio"] == "3201308"
-        # Cache hit
+        # Cache hit (1ª consulta dispara OpenCNPJ + BrasilAPI em paralelo; 2ª vem do cache)
         c2 = await LookupService.consultar_cnpj("19495981000113")
         assert c2["razao_social"] == "EMPRESA BRASILAPI LTDA"
-        assert mock_get_cnpj.call_count == 1
+        assert mock_get_cnpj.call_count == 2
 
     # 5. CNPJ Fallback ReceitaWS (com MEI = True)
     resp_bapi_fail = MagicMock(status_code=500)
@@ -150,7 +150,7 @@ async def test_lookup_service_cep_and_cnpj_all_providers_and_cache():
     with patch(
         "app.services.lookup_service.httpx.AsyncClient.get",
         new_callable=AsyncMock,
-        side_effect=[resp_bapi_fail, resp_receitaws],
+        side_effect=[resp_bapi_fail, resp_bapi_fail, resp_receitaws],
     ):
         c_fb = await LookupService.consultar_cnpj("11.222.333/0001-44")
         assert c_fb["regime_tributario"] == "mei"
