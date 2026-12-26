@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>Emissor, Cofre Fiscal e Gestão Multi-CNPJ de NFS-e Nacional (Padrão ADN v1.01 + Reforma Tributária IBS/CBS)</strong><br/>
+  <strong>Emissor, Cofre Fiscal, Tesouraria e Gestão Multi-CNPJ de NFS-e Nacional (Dual-Layout ADN v1.01/v1.02 + Portal MEI + Reforma Tributária IBS/CBS)</strong><br/>
   <i>Feito para contadores, escritórios contábeis e prestadores de serviço — gratuito, open-source, pronto para Desktop (Windows, Linux e macOS), Web/Docker e Agentes de IA (MCP).</i>
 </p>
 
@@ -20,6 +20,9 @@
   </a>
   <a href="https://github.com/cleitonleonel/nfse_manager/releases/latest">
     <img src="https://img.shields.io/badge/Download-macOS%20(.dmg)-111827?style=for-the-badge&logo=apple&logoColor=white" alt="Download macOS">
+  </a>
+  <a href="docs/assets/Manual-NFSe-Manager-Pro.pdf">
+    <img src="https://img.shields.io/badge/Manual%20do%20Usu%C3%A1rio-(PDF)-ea580c?style=for-the-badge" alt="Manual do Usuário PDF">
   </a>
   <a href="https://nfse-manager.isolutionstech.com.br/">
     <img src="https://img.shields.io/badge/Demo%20Online-Testar%20Agora-7c3aed?style=for-the-badge" alt="Demo Online">
