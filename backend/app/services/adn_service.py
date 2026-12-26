@@ -2388,6 +2388,12 @@ class AdnService:
                 if pdf_canc:
                     invoice_db.pdf_path = pdf_canc
             db.add(invoice_db)
+            try:
+                from app.services.treasury_service import tratar_cancelamento_nota_tesouraria
+
+                tratar_cancelamento_nota_tesouraria(db, invoice_db.id, ator_username="adn_cancel")
+            except Exception:
+                pass
 
             # Sincroniza eventual item de BatchImport vinculado (mantém contadores coerentes)
             from app.models import BatchImport, BatchImportItem

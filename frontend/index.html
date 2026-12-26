@@ -45,6 +45,10 @@
     <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
     <span class="nav-label">Emissor ADN</span>
   </div>
+  <div class="nav-item" role="button" tabindex="0" onclick="App.showPage('treasury')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.showPage('treasury');}" id="nav-treasury" title="Tesouraria &amp; Recebíveis">
+    <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
+    <span class="nav-label">Tesouraria</span>
+  </div>
   <div class="nav-item" role="button" tabindex="0" onclick="App.showPage('users')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();App.showPage('users');}" id="nav-users" title="Gestão de Equipe" style="display:none;">
     <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
     <span class="nav-label">Equipe</span>

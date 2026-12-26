@@ -8,6 +8,7 @@ import { loadClients, renderClients, filterClientsTable, editClient, openNewClie
 import { loadInvoices, debouncedInvoiceSearch, changeInvoicePage, changeInvoicePageSize, setFilterType, toggleSelectAll, updateInvoiceSelectionBar, clearInvoiceSelection, downloadBatch, startSync, pollTask, enrichFromXml, triggerDownload, convertHtmlToXmlAndPdf, syncCofreAdn, sendInvoiceEmailPrompt, cancelInvoicePrompt, cancelSelectedInvoicesBatch, loadCompetenciaReport, loadApuracaoSplitReport, downloadCompetenciaReport, downloadAccountantPackage, emailAccountantPackage, shareInvoiceWhatsApp, refreshLocalMirrorBar, chooseLocalMirror, clearLocalMirror, toggleAutoMirror, mirrorInvoicesNow, clearLocalInvoices, toggleCompMonthPicker, shiftCompPickerYear, selectCompMonth } from './pages/invoices.js';
 import { sendSupportMessage, checkUpdates, initAbout, initHelpPage, switchAboutTab, startUpdateDownload, applyDownloadedUpdate, downloadOfficialInstaller, installTauriSignedUpdate, openReleaseUrl, openDownloadedFolder, loadSystemEnvironment, loadCatalogsStatus, saveCatalogEnvPolicy, syncOfficialCatalogs, downloadSystemBackup, uploadRestoreBackup, loadLocalBackupsList, saveAutoBackupSettings, downloadDiagnosticsZip, loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig } from './pages/about.js';
 import { loadUsers, switchUsersTab, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator, toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser, filterOperatorClientsList, toggleAllOperatorClients, loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage, exportAuditLogs, loadActiveSessions, revokeActiveSession } from './pages/users.js';
+import { loadTreasuryPage, debouncedTreasurySearch, toggleTreasuryNewForm, submitNewReceivable, settleTreasuryTitlePrompt, resolveTreasuryPending, uploadTreasuryStatement } from './pages/treasury.js';
 import {
     initEmissionPage, switchEmissionTab, switchCadastrosSubTab, loadSavedCustomersAndServices,
     onSelectSavedCustomer, onSelectSavedService, onChangeCTribNac,
@@ -112,6 +113,8 @@ window.App = {
     loadDesktopSmtpConfig, applyDesktopSmtpPreset, saveDesktopSmtpConfig, testDesktopSmtpConfig, clearDesktopSmtpConfig,
     loadUsers, switchUsersTab, filterUsersTable, renderUsersTable, openOperatorModal, saveOperator,
     loadActiveSessions, revokeActiveSession,
+    loadTreasuryPage, debouncedTreasurySearch, toggleTreasuryNewForm, submitNewReceivable,
+    settleTreasuryTitlePrompt, resolveTreasuryPending, uploadTreasuryStatement,
     toggleUserActive, openResetPasswordModal, submitResetOperatorPassword, deleteUser,
     loadAuditLogs, debouncedLoadAuditLogs, changeAuditPage, exportAuditLogs,
     filterOperatorClientsList, toggleAllOperatorClients,

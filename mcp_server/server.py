@@ -1025,4 +1025,22 @@ def create_mcp_server(
             ),
         )
 
+    @mcp.tool()
+    async def get_treasury_summary(client_id: Optional[int] = None) -> Dict[str, Any]:
+        """Retorna KPIs consolidados de Tesouraria & Recebíveis (A Receber, Vencido, Recebido no Mês, Adiantamentos e Pendências)."""
+        return await api.get("/api/treasury/summary", params=_strip_none({"client_id": client_id}))
+
+    @mcp.tool()
+    async def list_receivable_titles(
+        client_id: Optional[int] = None,
+        status: Optional[str] = None,
+        q: Optional[str] = None,
+        limit: int = 50,
+    ) -> Dict[str, Any]:
+        """Lista títulos a receber da Tesouraria (abertos, parciais, vencidos, liquidados ou pendências de cancelamento)."""
+        return await api.get(
+            "/api/treasury/titles",
+            params=_strip_none({"client_id": client_id, "status": status, "q": q, "limit": limit}),
+        )
+
     return mcp

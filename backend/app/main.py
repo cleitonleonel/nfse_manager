@@ -40,6 +40,7 @@ from app.api.routers import (  # noqa: E402
     batch,
     audit,
     recurring_batches,
+    treasury,
 )
 from app.services.scheduler_service import SchedulerService  # noqa: E402
 from app.version import VERSION as __PROJECT_VERSION  # noqa: E402
@@ -145,6 +146,7 @@ app.include_router(registry.router)
 app.include_router(batch.router)
 app.include_router(audit.router)
 app.include_router(recurring_batches.router)
+app.include_router(treasury.router)
 
 
 @app.get("/api/health", tags=["system"])

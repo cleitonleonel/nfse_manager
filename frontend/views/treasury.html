@@ -1,0 +1,124 @@
+<div class="page-content" id="page-treasury">
+  <!-- KPIs DE TESOURARIA & RECEBÍVEIS -->
+  <div class="metrics" style="margin-bottom:18px;">
+    <div class="card metric-card">
+      <div class="metric-label">Total a Receber</div>
+      <div class="metric-value metric-value--currency" id="tr-stat-receber">R$ 0,00</div>
+      <div class="metric-sub" id="tr-stat-titulos">0 título(s) cadastrado(s)</div>
+    </div>
+    <div class="card metric-card">
+      <div class="metric-label">Em Atraso (Vencido)</div>
+      <div class="metric-value metric-value--currency" id="tr-stat-vencido" style="color:var(--red-text);">R$ 0,00</div>
+      <div class="metric-sub" id="tr-stat-conciliados">0 conciliado(s) via extrato</div>
+    </div>
+    <div class="card metric-card">
+      <div class="metric-label">Recebido no Mês</div>
+      <div class="metric-value metric-value--currency" id="tr-stat-recebido" style="color:var(--green-text);">R$ 0,00</div>
+      <div class="metric-sub">Baixas totais e parciais</div>
+    </div>
+    <div class="card metric-card">
+      <div class="metric-label">Adiantamentos &amp; Pendências</div>
+      <div class="metric-value metric-value--currency" id="tr-stat-adiantamentos" style="color:var(--accent-text);">R$ 0,00</div>
+      <div class="metric-sub" id="tr-stat-pendencias">0 pendência(s) de cancelamento</div>
+    </div>
+  </div>
+
+  <!-- BARRA DE FILTROS E AÇÕES -->
+  <div class="card glass sticky-filter" style="margin-bottom:16px;">
+    <div class="invoices-filter-bar">
+      <input type="search" class="form-input filter-field--search" id="tr-filter-q" placeholder="Buscar descrição, tomador ou CPF/CNPJ..." oninput="App.debouncedTreasurySearch()" aria-label="Buscar títulos">
+      <select class="form-input filter-field--compact" id="tr-filter-status" onchange="App.loadTreasuryPage()" aria-label="Filtrar status">
+        <option value="">Todos status</option>
+        <option value="aberto">Em aberto</option>
+        <option value="parcial">Parcial</option>
+        <option value="vencido">Vencido</option>
+        <option value="liquidado">Liquidado</option>
+        <option value="pendencia_cancelamento">Pendência (Cancelada)</option>
+      </select>
+      <div class="invoices-primary-actions">
+        <input type="file" id="tr-statement-file" accept=".ofx,.csv" style="display:none;" onchange="App.uploadTreasuryStatement(this)">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('tr-statement-file').click()" title="Importar extrato bancário OFX ou CSV para conciliação automática">
+          Conciliar Extrato (OFX/CSV)
+        </button>
+        <button type="button" class="btn btn-primary" onclick="App.toggleTreasuryNewForm()">
+          + Novo Recebível
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FORMULÁRIO RÁPIDO DE NOVO RECEBÍVEL / PARCELAMENTO -->
+  <div class="card" id="tr-new-form-card" style="display:none; margin-bottom:16px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <h3 style="margin:0; font-size:15px; font-weight:700;">Lançar Recebível / Parcelamento (até 60x)</h3>
+      <button type="button" class="btn btn-secondary btn-sm" onclick="App.toggleTreasuryNewForm(false)">Fechar</button>
+    </div>
+    <div class="form-row-3col" style="margin-bottom:10px;">
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label" for="tr-new-desc">Descrição</label>
+        <input type="text" class="form-input" id="tr-new-desc" placeholder="Ex.: Honorários Mensais / NFS-e #104">
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label" for="tr-new-tomador">Tomador / Cliente</label>
+        <input type="text" class="form-input" id="tr-new-tomador" placeholder="Razão Social ou Nome">
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label" for="tr-new-doc">CPF / CNPJ (opcional)</label>
+        <input type="text" class="form-input" id="tr-new-doc" placeholder="00.000.000/0000-00">
+      </div>
+    </div>
+    <div class="form-row-3col" style="margin-bottom:12px;">
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label" for="tr-new-valor">Valor Bruto Total (R$)</label>
+        <input type="number" step="0.01" min="0.01" class="form-input" id="tr-new-valor" placeholder="1000.00">
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label" for="tr-new-venc">1º Vencimento</label>
+        <div class="date-field-wrap">
+          <input type="text" class="form-input datepicker" id="tr-new-venc" placeholder="DD/MM/AAAA" inputmode="numeric" maxlength="10" autocomplete="off">
+          <button type="button" class="date-field-btn" tabindex="-1" aria-label="Abrir calendário do vencimento">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="form-group" style="margin-bottom:0;">
+        <label class="form-label" for="tr-new-parcelas">Parcelas / Meio / Entrada (R$)</label>
+        <div style="display:flex; gap:6px;">
+          <input type="number" min="1" max="60" class="form-input" id="tr-new-parcelas" value="1" style="width:70px;" title="Quantidade de parcelas mensais (1 a 60)">
+          <select class="form-input" id="tr-new-meio" style="flex:1;">
+            <option value="pix">PIX</option>
+            <option value="boleto">Boleto</option>
+            <option value="cartao">Cartão</option>
+            <option value="ted">TED/Transferência</option>
+          </select>
+          <input type="number" step="0.01" min="0" class="form-input" id="tr-new-entrada" placeholder="Entrada" style="width:96px;" title="Valor já recebido na 1ª parcela">
+        </div>
+      </div>
+    </div>
+    <div style="display:flex; justify-content:flex-end; gap:8px;">
+      <button type="button" class="btn btn-primary btn-sm" onclick="App.submitNewReceivable()">Salvar Recebível</button>
+    </div>
+  </div>
+
+  <!-- TABELA DE TÍTULOS -->
+  <div class="card flex-card">
+    <div class="tbl-container tbl-scroll-desktop">
+      <table class="tbl" id="treasury-titles-table">
+        <thead>
+          <tr>
+            <th>Vencimento</th>
+            <th>Descrição / Tomador</th>
+            <th>Meio</th>
+            <th>Bruto / Split</th>
+            <th>Recebido / Aberto</th>
+            <th>Status</th>
+            <th style="text-align:right;">Ações</th>
+          </tr>
+        </thead>
+        <tbody id="treasury-titles-tbody">
+          <tr><td colspan="7" style="text-align:center; color:var(--text3); padding:20px;">Carregando recebíveis...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>

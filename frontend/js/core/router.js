@@ -74,6 +74,7 @@ export async function showPage(pageId) {
         clients: 'Clientes',
         invoices: 'Notas Fiscais',
         emission: 'Emissor NFS-e Nacional (ADN)',
+        treasury: 'Tesouraria & Recebíveis',
         users: 'Gestão de Equipe',
         help: 'Ajuda & Suporte',
         about: 'Sobre o Sistema',
@@ -108,6 +109,9 @@ export async function showPage(pageId) {
          }
          if (pageId === 'emission') {
              if (window.App.initEmissionPage) window.App.initEmissionPage();
+         }
+         if (pageId === 'treasury') {
+             if (window.App.loadTreasuryPage) window.App.loadTreasuryPage();
          }
      }
 }

@@ -520,6 +520,91 @@ class EmissionQueue(Base):
     invoice = relationship("Invoice")
 
 
+class ReceivableTitle(Base):
+    """Título de Tesouraria & Recebíveis (Pré-Split Payment LC 214/2025) vinculado ou não a uma NFS-e."""
+
+    __tablename__ = "receivable_titles"
+    __table_args__ = (
+        Index("ix_receivable_titles_client_status", "client_id", "status"),
+        Index("ix_receivable_titles_due_date", "data_vencimento"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    invoice_id = Column(Integer, ForeignKey("invoices.id", ondelete="SET NULL"), nullable=True, index=True)
+    customer_id = Column(Integer, ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True)
+    descricao = Column(String(240), nullable=False)
+    tomador_nome = Column(String(200), nullable=True)
+    tomador_documento = Column(String(20), nullable=True, index=True)
+    meio_pagamento = Column(String(32), nullable=False, default="pix")  # pix | boleto | cartao | ted | dinheiro | outro
+    data_emissao = Column(String(10), nullable=True)  # YYYY-MM-DD
+    data_vencimento = Column(String(10), nullable=False)  # YYYY-MM-DD
+    data_liquidacao = Column(String(10), nullable=True)  # YYYY-MM-DD
+    parcela_numero = Column(Integer, nullable=False, default=1)
+    parcela_total = Column(Integer, nullable=False, default=1)
+    valor_bruto = Column(Float, nullable=False, default=0.0)
+    valor_retencoes = Column(Float, nullable=False, default=0.0)
+    valor_split_ibscbs = Column(Float, nullable=False, default=0.0)
+    valor_recebido = Column(Float, nullable=False, default=0.0)
+    valor_em_aberto = Column(Float, nullable=False, default=0.0)
+    status = Column(
+        String(32),
+        nullable=False,
+        default="aberto",
+        index=True,
+    )  # aberto | parcial | liquidado | vencido | pendencia_cancelamento | estornado
+    conciliado_extrato = Column(Integer, nullable=False, default=0, server_default="0")
+    referencia_extrato = Column(String(120), nullable=True)
+    observacoes = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None))
+    updated_at = Column(
+        DateTime,
+        default=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None),
+        onupdate=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None),
+    )
+
+    client = relationship("Client")
+    invoice = relationship("Invoice")
+    events = relationship("TreasuryEvent", back_populates="title", cascade="all, delete-orphan")
+
+
+class CustomerAdvance(Base):
+    """Adiantamento / saldo credor de tomador reutilizável em títulos futuros."""
+
+    __tablename__ = "customer_advances"
+    __table_args__ = (
+        Index("ix_customer_advances_client_status", "client_id", "status"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True)
+    tomador_nome = Column(String(200), nullable=False)
+    tomador_documento = Column(String(20), nullable=True, index=True)
+    origem_title_id = Column(Integer, ForeignKey("receivable_titles.id", ondelete="SET NULL"), nullable=True)
+    valor_original = Column(Float, nullable=False, default=0.0)
+    valor_disponivel = Column(Float, nullable=False, default=0.0)
+    status = Column(String(24), nullable=False, default="disponivel", index=True)  # disponivel | consumido | devolvido
+    observacoes = Column(String(300), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None))
+
+
+class TreasuryEvent(Base):
+    """Trilha imutável de baixas, baixas parciais, conciliação bancária e pendências de cancelamento."""
+
+    __tablename__ = "treasury_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title_id = Column(Integer, ForeignKey("receivable_titles.id", ondelete="CASCADE"), nullable=False, index=True)
+    tipo = Column(String(40), nullable=False)  # criacao | baixa | baixa_parcial | adiantamento | conciliacao_extrato | pendencia_cancelamento | resolucao_pendencia
+    valor = Column(Float, nullable=False, default=0.0)
+    meio_pagamento = Column(String(32), nullable=True)
+    ator_username = Column(String(80), nullable=True)
+    detalhes = Column(String(400), nullable=True)
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.UTC).replace(tzinfo=None))
+
+    title = relationship("ReceivableTitle", back_populates="events")
+
+
 PG_FK_PARITY_SPECS = (
     ("batch_import_items", "batch_id", "batch_imports", "id", "CASCADE"),
     ("batch_import_items", "invoice_id", "invoices", "id", "SET NULL"),
