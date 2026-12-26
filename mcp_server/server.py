@@ -1043,4 +1043,34 @@ def create_mcp_server(
             params=_strip_none({"client_id": client_id, "status": status, "q": q, "limit": limit}),
         )
 
+    @mcp.tool()
+    async def check_compliance_2027(
+        data_competencia: Optional[str] = None,
+        ambiente: str = "homologacao",
+        regime_tributario: str = "normal",
+        c_trib_nac: Optional[str] = None,
+        c_nbs: Optional[str] = None,
+        cst_ibscbs: Optional[str] = None,
+        c_class_trib: Optional[str] = None,
+        c_ind_op: Optional[str] = None,
+        tomador_situacao_cadastral: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Executa auditoria pré-transmissão Dual-Layout v1.01/v1.02 (NT 009) e marcos Jan/Mar 2027 (Ato Conjunto RFB/CGIBS nº 7/2026)."""
+        return await api.post(
+            "/api/tax/check-compliance-2027",
+            json_body=_strip_none(
+                {
+                    "data_competencia": data_competencia,
+                    "ambiente": ambiente,
+                    "regime_tributario": regime_tributario,
+                    "c_trib_nac": c_trib_nac,
+                    "c_nbs": c_nbs,
+                    "cst_ibscbs": cst_ibscbs,
+                    "c_class_trib": c_class_trib,
+                    "c_ind_op": c_ind_op,
+                    "tomador_situacao_cadastral": tomador_situacao_cadastral,
+                }
+            ),
+        )
+
     return mcp

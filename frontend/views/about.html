@@ -137,19 +137,35 @@
             </div>
 
             <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
-                <div style="font-size:13px; font-weight:700; color:var(--text1); margin-bottom:4px;">Vigência da Tabela IBS/CBS por Ambiente</div>
-                <div style="font-size:12px; color:var(--text3); margin-bottom:12px;">Escolha independentemente qual versão/vigência da tabela IBS/CBS (cClassTrib e cIndOp) será usada em Produção e em Homologação.</div>
-                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px; align-items:end;">
+                <div style="font-size:13px; font-weight:700; color:var(--text1); margin-bottom:4px;">Política de Tabela IBS/CBS &amp; Dual-Layout DPS/NFS-e (`v1.01` / `v1.02` NT 009)</div>
+                <div style="font-size:12px; color:var(--text3); margin-bottom:12px;">Escolha independentemente para Produção e Homologação a vigência da tabela IBS/CBS e a versão do leiaute (suporte completo à virada de Jan/Mar 2027 — Ato Conjunto RFB/CGIBS nº 7/2026).</div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; align-items:end;">
                     <div class="form-group" style="margin:0;">
-                        <label class="form-label" for="cat-policy-producao" style="font-size:12px;">Produção</label>
+                        <label class="form-label" for="cat-policy-producao" style="font-size:12px;">Tabela IBS/CBS (Produção)</label>
                         <select id="cat-policy-producao" class="form-input form-input-sm">
                             <option value="auto">Automática — vigente na competência</option>
                         </select>
                     </div>
                     <div class="form-group" style="margin:0;">
-                        <label class="form-label" for="cat-policy-homologacao" style="font-size:12px;">Homologação</label>
+                        <label class="form-label" for="cat-policy-homologacao" style="font-size:12px;">Tabela IBS/CBS (Homologação)</label>
                         <select id="cat-policy-homologacao" class="form-input form-input-sm">
                             <option value="auto">Automática — vigente na competência</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="cat-layout-producao" style="font-size:12px;">Leiaute NFS-e (Produção)</label>
+                        <select id="cat-layout-producao" class="form-input form-input-sm">
+                            <option value="1.01">Fixar v1.01 (XSD vigente 2026)</option>
+                            <option value="auto">Automático (v1.01 / v1.02 em 2027+)</option>
+                            <option value="1.02">Fixar v1.02 (NT 009 v1.02)</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                        <label class="form-label" for="cat-layout-homologacao" style="font-size:12px;">Leiaute NFS-e (Homologação)</label>
+                        <select id="cat-layout-homologacao" class="form-input form-input-sm">
+                            <option value="auto">Automático (v1.01 / v1.02 em 2027+)</option>
+                            <option value="1.01">Fixar v1.01 (XSD vigente 2026)</option>
+                            <option value="1.02">Fixar v1.02 (NT 009 v1.02)</option>
                         </select>
                     </div>
                     <div>

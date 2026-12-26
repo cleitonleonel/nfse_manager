@@ -17,17 +17,22 @@ from app.database import get_db
 from app.models import SystemSetting, User
 from app.services.adn_service import AdnService
 from app.services.audit_service import AuditService, get_client_ip
+from app.services.layout_2027_service import normalize_layout_policy
 
 router = APIRouter(prefix="/api/catalogs", tags=["catalogs"], dependencies=[Depends(get_current_user)])
 
 CATALOG_POLICY_KEY_PROD = "catalog_ibscbs_version_producao"
 CATALOG_POLICY_KEY_HOMOLOG = "catalog_ibscbs_version_homologacao"
+LAYOUT_POLICY_KEY_PROD = "nfse_layout_version_producao"
+LAYOUT_POLICY_KEY_HOMOLOG = "nfse_layout_version_homologacao"
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 class CatalogEnvPolicyUpdate(BaseModel):
     producao: Optional[str] = None
     homologacao: Optional[str] = None
+    layout_producao: Optional[str] = None
+    layout_homologacao: Optional[str] = None
 
 
 def _normalize_policy_value(val: Optional[str]) -> str:
@@ -70,13 +75,24 @@ def _list_available_vigencias() -> List[Dict[str, str]]:
 def _get_env_catalog_policy(db: Session) -> Dict[str, str]:
     rows = (
         db.query(SystemSetting)
-        .filter(SystemSetting.key.in_([CATALOG_POLICY_KEY_PROD, CATALOG_POLICY_KEY_HOMOLOG]))
+        .filter(
+            SystemSetting.key.in_(
+                [
+                    CATALOG_POLICY_KEY_PROD,
+                    CATALOG_POLICY_KEY_HOMOLOG,
+                    LAYOUT_POLICY_KEY_PROD,
+                    LAYOUT_POLICY_KEY_HOMOLOG,
+                ]
+            )
+        )
         .all()
     )
     kv = {r.key: (r.value or "auto").strip() for r in rows}
     return {
         "producao": kv.get(CATALOG_POLICY_KEY_PROD) or "auto",
         "homologacao": kv.get(CATALOG_POLICY_KEY_HOMOLOG) or "auto",
+        "layout_producao": kv.get(LAYOUT_POLICY_KEY_PROD) or "1.01",
+        "layout_homologacao": kv.get(LAYOUT_POLICY_KEY_HOMOLOG) or "auto",
     }
 
 
@@ -265,14 +281,21 @@ def get_catalogs_status(
 
 @router.get("/env-policy")
 def get_catalog_env_policy(db: Session = Depends(get_db)):
-    """Retorna a versão/vigência da tabela IBS/CBS selecionada para Produção e Homologação."""
+    """Retorna a vigência da tabela IBS/CBS e a versão do leiaute DPS/NFS-e (v1.01/v1.02) por ambiente."""
     policy = _get_env_catalog_policy(db)
     status = AdnService.obter_status_catalogos(check_remote=False)
     return {
         "producao": policy["producao"],
         "homologacao": policy["homologacao"],
+        "layout_producao": policy["layout_producao"],
+        "layout_homologacao": policy["layout_homologacao"],
         "versao_db": status.get("versao_db") if isinstance(status, dict) else None,
         "opcoes": _list_available_vigencias(),
+        "opcoes_layout": [
+            {"value": "auto", "label": "Automático (v1.01 em 2026 / v1.02 NT 009 em 2027+)"},
+            {"value": "1.01", "label": "Fixar v1.01 (XSD vigente 2026)"},
+            {"value": "1.02", "label": "Fixar v1.02 (NT 009 v1.02 — Reforma Tributária 2027)"},
+        ],
     }
 
 
@@ -283,12 +306,19 @@ def update_catalog_env_policy(
     db: Session = Depends(get_db),
     _admin: User = Depends(require_admin_user),
 ):
-    """Define a versão/vigência da tabela IBS/CBS separadamente para Produção e Homologação (somente admin)."""
+    """Define a vigência IBS/CBS e versão do leiaute (v1.01/v1.02) separadamente para Produção e Homologação."""
     updates: Dict[str, str] = {}
     if req.producao is not None:
         updates[CATALOG_POLICY_KEY_PROD] = _normalize_policy_value(req.producao)
     if req.homologacao is not None:
         updates[CATALOG_POLICY_KEY_HOMOLOG] = _normalize_policy_value(req.homologacao)
+    try:
+        if req.layout_producao is not None:
+            updates[LAYOUT_POLICY_KEY_PROD] = normalize_layout_policy(req.layout_producao)
+        if req.layout_homologacao is not None:
+            updates[LAYOUT_POLICY_KEY_HOMOLOG] = normalize_layout_policy(req.layout_homologacao)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     for key, value in updates.items():
         row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
@@ -305,8 +335,9 @@ def update_catalog_env_policy(
         entity_type="catalog",
         current_user=_admin,
         summary=(
-            f"Política de tabela IBS/CBS atualizada "
-            f"(Produção={policy['producao']}, Homologação={policy['homologacao']})."
+            f"Política IBS/CBS & Leiaute atualizada "
+            f"(Prod={policy['producao']}/v{policy['layout_producao']}, "
+            f"Homolog={policy['homologacao']}/v{policy['layout_homologacao']})."
         ),
         details=policy,
         status="success",
@@ -316,6 +347,8 @@ def update_catalog_env_policy(
     return {
         "producao": policy["producao"],
         "homologacao": policy["homologacao"],
+        "layout_producao": policy["layout_producao"],
+        "layout_homologacao": policy["layout_homologacao"],
         "opcoes": _list_available_vigencias(),
     }
 

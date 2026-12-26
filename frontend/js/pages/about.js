@@ -1210,6 +1210,8 @@ export async function loadCatalogsStatus(checkRemote = false) {
 export async function loadCatalogEnvPolicy() {
     const selProd = document.getElementById('cat-policy-producao');
     const selHom = document.getElementById('cat-policy-homologacao');
+    const layProd = document.getElementById('cat-layout-producao');
+    const layHom = document.getElementById('cat-layout-homologacao');
     const btnSave = document.getElementById('btn-save-cat-policy');
     if (!selProd || !selHom) return;
     try {
@@ -1220,9 +1222,18 @@ export async function loadCatalogEnvPolicy() {
         selHom.innerHTML = optsHtml;
         selProd.value = res?.producao || 'auto';
         selHom.value = res?.homologacao || 'auto';
+        if (layProd && layHom && Array.isArray(res?.opcoes_layout)) {
+            const layHtml = res.opcoes_layout.map(o => `<option value="${escapeAttr(o.value)}">${escapeAttr(o.label)}</option>`).join('');
+            layProd.innerHTML = layHtml;
+            layHom.innerHTML = layHtml;
+            layProd.value = res?.layout_producao || '1.01';
+            layHom.value = res?.layout_homologacao || 'auto';
+        }
         const isAdmin = state.user?.role === 'admin';
         selProd.disabled = !isAdmin;
         selHom.disabled = !isAdmin;
+        if (layProd) layProd.disabled = !isAdmin;
+        if (layHom) layHom.disabled = !isAdmin;
         if (btnSave) btnSave.style.display = isAdmin ? '' : 'none';
     } catch (_) {
         // Silencioso se indisponível
@@ -1232,6 +1243,8 @@ export async function loadCatalogEnvPolicy() {
 export async function saveCatalogEnvPolicy() {
     const selProd = document.getElementById('cat-policy-producao');
     const selHom = document.getElementById('cat-policy-homologacao');
+    const layProd = document.getElementById('cat-layout-producao');
+    const layHom = document.getElementById('cat-layout-homologacao');
     const btn = document.getElementById('btn-save-cat-policy');
     if (!selProd || !selHom) return;
     if (btn) btn.disabled = true;
@@ -1239,8 +1252,14 @@ export async function saveCatalogEnvPolicy() {
         await api('/catalogs/env-policy', 'PUT', {
             producao: selProd.value || 'auto',
             homologacao: selHom.value || 'auto',
+            layout_producao: layProd?.value || '1.01',
+            layout_homologacao: layHom?.value || 'auto',
         });
-        completeTaskToast('Política Salva', `IBS/CBS: Produção (${selProd.value}) · Homologação (${selHom.value}).`, 4000);
+        completeTaskToast(
+            'Política Salva',
+            `Prod: ${selProd.value} (v${layProd?.value || '1.01'}) · Homolog: ${selHom.value} (v${layHom?.value || 'auto'}).`,
+            4000
+        );
     } catch (e) {
         failTaskToast('Erro ao Salvar Política', e.message || 'Falha ao salvar política de catálogos.');
     } finally {
