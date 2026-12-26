@@ -342,6 +342,37 @@ function renderDashboardChart(raw) {
             },
         },
     });
+
+    const strip = document.getElementById('dash-yoy-multiyear-strip');
+    if (strip) {
+        const yoyYears = Array.isArray(raw.yoy_years) ? raw.yoy_years : [];
+        if (showYoY && yoyYears.length > 0) {
+            const curYear = new Date().getFullYear();
+            const cards = [
+                `<div style="flex:1 1 130px; padding:8px 10px; border-radius:8px; background:var(--bg3); border:1px solid var(--accent);">
+                    <div style="font-size:11px; color:var(--text3);">Período Atual (${curYear})</div>
+                    <div style="font-weight:700; font-size:13px; color:var(--text);">${formatCurrency(raw.total_atual || 0)}</div>
+                    <div style="font-size:10.5px; color:var(--accent);">Base de referência</div>
+                </div>`,
+                ...yoyYears.map(y => {
+                    const pct = y.variacao_vs_atual_pct;
+                    const pctHtml = pct === null || pct === undefined
+                        ? '<span style="color:var(--text3);">Sem base</span>'
+                        : `<span style="color:${pct >= 0 ? 'var(--green)' : 'var(--red)'}; font-weight:600;">${pct >= 0 ? '+' : ''}${Number(pct).toFixed(1).replace('.', ',')}%</span>`;
+                    return `<div style="flex:1 1 130px; padding:8px 10px; border-radius:8px; background:var(--bg3); border:1px solid var(--border);">
+                        <div style="font-size:11px; color:var(--text3);">Mesmo período ${y.year}</div>
+                        <div style="font-weight:700; font-size:13px; color:var(--text);">${formatCurrency(y.total || 0)}</div>
+                        <div style="font-size:10.5px;">Atual vs ${y.year}: ${pctHtml}</div>
+                    </div>`;
+                }),
+            ];
+            strip.style.display = 'flex';
+            strip.innerHTML = cards.join('');
+        } else {
+            strip.style.display = 'none';
+            strip.innerHTML = '';
+        }
+    }
 }
 
 export async function loadDashboardStats() {

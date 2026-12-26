@@ -338,6 +338,12 @@ class ChartPoint(BaseModel):
     valor_yoy: float = 0.0
 
 
+class YoYYearSummary(BaseModel):
+    year: int
+    total: float = 0.0
+    variacao_vs_atual_pct: Optional[float] = None
+
+
 class ChartData(BaseModel):
     points: List[ChartPoint]
     date_mode: str = "emissao"
@@ -345,6 +351,7 @@ class ChartData(BaseModel):
     total_atual: float = 0.0
     total_yoy: float = 0.0
     variacao_yoy_pct: Optional[float] = None
+    yoy_years: List[YoYYearSummary] = Field(default_factory=list)
 
 
 class SupportMessage(BaseModel):

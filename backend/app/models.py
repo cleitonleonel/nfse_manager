@@ -69,6 +69,28 @@ class UserClient(Base):
     client = relationship("Client", back_populates="user_links")
 
 
+class UserSession(Base):
+    """Registro de sessões ativas e dispositivos conectados para auditoria e revogação individual."""
+
+    __tablename__ = "user_sessions"
+    __table_args__ = (
+        Index("ix_user_sessions_user_revoked", "user_id", "is_revoked"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    jti = Column(String(64), unique=True, nullable=False, index=True)
+    ip_address = Column(String(64), nullable=True)
+    user_agent = Column(String(300), nullable=True)
+    device_label = Column(String(120), nullable=True)
+    is_revoked = Column(Integer, nullable=False, default=0, server_default="0")
+    created_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.UTC))
+    last_seen_at = Column(DateTime, default=lambda: datetime.datetime.now(datetime.UTC))
+    revoked_at = Column(DateTime, nullable=True)
+
+    user = relationship("User")
+
+
 class SchemaMigration(Base):
     """Histórico de migrações aplicadas pelo `python manage.py migrate`."""
 

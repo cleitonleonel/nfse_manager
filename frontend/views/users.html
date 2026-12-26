@@ -9,6 +9,7 @@
         <div class="m3-tabs emission-m3-tabs" role="tablist" aria-label="Seções de Equipe">
             <button type="button" class="m3-tab active" role="tab" aria-selected="true" id="users-tab-btn-operadores" onclick="App.switchUsersTab('operadores')">Operadores</button>
             <button type="button" class="m3-tab" role="tab" aria-selected="false" id="users-tab-btn-auditoria" onclick="App.switchUsersTab('auditoria')">Trilha de Auditoria</button>
+            <button type="button" class="m3-tab" role="tab" aria-selected="false" id="users-tab-btn-sessoes" onclick="App.switchUsersTab('sessoes')">Acessos &amp; Estações</button>
         </div>
     </div>
 
@@ -131,6 +132,44 @@
                 <button type="button" class="btn btn-secondary btn-sm" id="audit-prev-btn" onclick="App.changeAuditPage(-1)" disabled>Anterior</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="audit-next-btn" onclick="App.changeAuditPage(1)" disabled>Próxima</button>
             </div>
+        </div>
+    </div>
+
+    <!-- ABA 3: ACESSOS & ESTAÇÕES CONECTADAS -->
+    <div class="card glass users-section" id="admin-sessions-section" style="display:none;">
+        <div class="users-header">
+            <div>
+                <div class="env-header-title">
+                    <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                    <span>Acessos &amp; Estações Conectadas</span>
+                </div>
+                <div class="env-header-sub">Monitore sessões autenticadas em navegadores, API e app Desktop e desconecte estações imediatamente.</div>
+            </div>
+            <div class="users-toolbar">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="App.loadActiveSessions()" title="Atualizar lista de estações conectadas">
+                    <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                    Atualizar
+                </button>
+            </div>
+        </div>
+
+        <div class="tbl-container">
+            <table class="tbl" id="sessions-table">
+                <thead>
+                    <tr>
+                        <th>Operador</th>
+                        <th>Estação / Plataforma</th>
+                        <th>IP</th>
+                        <th>Última Atividade</th>
+                        <th style="text-align:right;">Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="sessions-table-body">
+                    <tr>
+                        <td colspan="5" style="text-align:center; color:var(--text3);">Carregando estações conectadas...</td>
+                    </tr>
+                </tbody>
+            </table>
         </div>
     </div>
 </div>

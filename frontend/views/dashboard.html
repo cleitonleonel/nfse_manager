@@ -19,9 +19,9 @@
         <button type="button" class="dash-seg-btn" id="dash-profile-solo" onclick="App.setWorkspaceMode('solo')" aria-pressed="false" title="Interface simplificada para uso individual (1 CNPJ / MEI)">Solo</button>
         <button type="button" class="dash-seg-btn is-active" id="dash-profile-office" onclick="App.setWorkspaceMode('office')" aria-pressed="true" title="Interface completa para escritório contábil (Multi-CNPJ e Equipe)">Escritório</button>
       </div>
-      <button type="button" class="dash-chip-btn" id="btn-toggle-yoy" onclick="App.toggleDashboardYoY()" aria-pressed="false" title="Comparar evolução com o mesmo período do ano anterior">
+      <button type="button" class="dash-chip-btn" id="btn-toggle-yoy" onclick="App.toggleDashboardYoY()" aria-pressed="false" title="Comparar evolução com o mesmo período nos últimos 5 anos">
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
-        <span>Comparar Ano Anterior</span>
+        <span>Série Histórica (5 Anos)</span>
       </button>
       <button type="button" class="dash-chip-btn dash-privacy-btn" id="btn-toggle-privacy" onclick="App.toggleHideFinancialValues()" aria-pressed="false" aria-label="Ocultar valores financeiros" title="Modo Privacidade: ocultar ou revelar valores em reais na tela">
         <svg id="icon-privacy-eye" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
@@ -118,6 +118,7 @@
         <div style="height: 280px; width: 100%;">
           <canvas id="dashboardChart"></canvas>
         </div>
+        <div id="dash-yoy-multiyear-strip" style="display:none; margin-top:14px; padding-top:12px; border-top:1px solid var(--border); gap:10px; flex-wrap:wrap;" role="region" aria-label="Comparativo histórico dos últimos 5 anos"></div>
       </div>
 
       <!-- RANKING SECTION -->

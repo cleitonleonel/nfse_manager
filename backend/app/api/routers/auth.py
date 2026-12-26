@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime
 import logging
 import os
+import uuid
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
@@ -26,7 +27,7 @@ from app.core.security import (
     verify_password,
 )
 from app.database import get_db
-from app.models import User
+from app.models import User, UserSession
 from app.schemas import (
     ChangePasswordRequest,
     LoginRequest,
@@ -122,16 +123,59 @@ def _validate_password_policy(password: Optional[str], field_label: str = "A sen
         )
 
 
-def _issue_user_token(user: User, expires_minutes: int = 1440) -> str:
+def _parse_device_label(user_agent: str) -> str:
+    ua = (user_agent or "").strip()
+    if not ua:
+        return "Cliente API / Desconhecido"
+    u = ua.lower()
+    if "tauri" in u:
+        os_name = "Windows" if "windows" in u else ("macOS" if "mac" in u else "Linux")
+        return f"NFSe Desktop (Tauri / {os_name})"
+    browser = "Navegador"
+    if "edg/" in u:
+        browser = "Edge"
+    elif "firefox/" in u:
+        browser = "Firefox"
+    elif "chrome/" in u or "chromium/" in u:
+        browser = "Chrome"
+    elif "safari/" in u:
+        browser = "Safari"
+    elif "python" in u or "httpx" in u or "curl" in u:
+        browser = "API / Script"
+    os_name = "Windows" if "windows" in u else ("Linux" if "linux" in u else ("macOS" if "mac os" in u else ("Android" if "android" in u else ("iOS" if "iphone" in u or "ipad" in u else "SO"))))
+    return f"{browser} · {os_name}"
+
+
+def _issue_user_token(user: User, expires_minutes: int = 1440, jti: Optional[str] = None) -> str:
+    claims = {
+        "sub": user.username,
+        "uid": user.id,
+        "role": user.role,
+        "tv": int(getattr(user, "token_version", None) or 1),
+    }
+    if jti:
+        claims["jti"] = jti
     return create_access_token(
-        {
-            "sub": user.username,
-            "uid": user.id,
-            "role": user.role,
-            "tv": int(getattr(user, "token_version", None) or 1),
-        },
+        claims,
         expires_minutes=expires_minutes,
     )
+
+
+def _create_user_session(db: Session, user: User, request: Request) -> str:
+    jti = uuid.uuid4().hex
+    ua = (request.headers.get("user-agent") or "")[:300]
+    sess = UserSession(
+        user_id=user.id,
+        jti=jti,
+        ip_address=get_client_ip(request),
+        user_agent=ua,
+        device_label=_parse_device_label(ua),
+        is_revoked=0,
+        created_at=datetime.datetime.now(datetime.UTC),
+        last_seen_at=datetime.datetime.now(datetime.UTC),
+    )
+    db.add(sess)
+    return jti
 
 
 def get_current_user(
@@ -185,6 +229,24 @@ def get_current_user(
             raise HTTPException(status_code=401, detail="Token inválido ou expirado.")
     elif expected_tv > 1:
         raise HTTPException(status_code=401, detail="Sessão revogada. Faça login novamente.")
+
+    token_jti = payload.get("jti")
+    if token_jti:
+        sess = db.query(UserSession).filter(UserSession.jti == str(token_jti)).first()
+        if sess is not None:
+            if sess.is_revoked:
+                raise HTTPException(status_code=401, detail="Sessão encerrada pelo administrador. Faça login novamente.")
+            now_utc = datetime.datetime.now(datetime.UTC)
+            last_seen = sess.last_seen_at
+            if last_seen is not None and last_seen.tzinfo is None:
+                last_seen = last_seen.replace(tzinfo=datetime.UTC)
+            if last_seen is None or (now_utc - last_seen).total_seconds() >= 60:
+                sess.last_seen_at = now_utc
+                db.add(sess)
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
     return user
 
 
@@ -281,8 +343,10 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
         raise HTTPException(status_code=401, detail="Credenciais inválidas.")
 
     try:
-        token = _issue_user_token(user, expires_minutes=1440)
+        jti = _create_user_session(db, user, request)
+        token = _issue_user_token(user, expires_minutes=1440, jti=jti)
     except SecretConfigurationError as exc:
+        db.rollback()
         logger.error("Falha de configuração de segurança ao assinar token no login: %s", exc)
         raise HTTPException(status_code=503, detail=_SECRET_CONFIG_HTTP_DETAIL) from exc
 
@@ -714,3 +778,80 @@ def delete_user(
     )
     db.commit()
     return {"message": "Usuário removido com sucesso."}
+
+
+@router.get("/sessions")
+def list_active_sessions(
+    request: Request,
+    authorization: Optional[str] = Header(None),
+    include_revoked: bool = False,
+    admin: User = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Lista sessões e dispositivos conectados (restrito a administradores)."""
+    current_jti: Optional[str] = None
+    raw_token: Optional[str] = None
+    if authorization and authorization.lower().startswith("bearer "):
+        raw_token = authorization.split(" ", 1)[1].strip()
+    elif request is not None:
+        raw_token = (request.cookies.get(AUTH_COOKIE_NAME) or "").strip() or None
+    if raw_token:
+        p = verify_access_token(raw_token)
+        if p and p.get("jti"):
+            current_jti = str(p["jti"])
+
+    q = db.query(UserSession).options(selectinload(UserSession.user))
+    if not include_revoked:
+        q = q.filter(UserSession.is_revoked == 0)
+    rows = q.order_by(UserSession.last_seen_at.desc()).limit(100).all()
+
+    items = []
+    for s in rows:
+        u = s.user
+        items.append(
+            {
+                "id": s.id,
+                "user_id": s.user_id,
+                "username": u.username if u else "-",
+                "full_name": (u.full_name or u.username) if u else "-",
+                "role": u.role if u else "-",
+                "device_label": s.device_label or "Navegador",
+                "ip_address": s.ip_address or "-",
+                "is_revoked": bool(s.is_revoked),
+                "is_current": bool(current_jti and s.jti == current_jti),
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+                "last_seen_at": s.last_seen_at.isoformat() if s.last_seen_at else None,
+                "revoked_at": s.revoked_at.isoformat() if s.revoked_at else None,
+            }
+        )
+    return {"items": items, "total": len(items)}
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_session(
+    session_id: int,
+    request: Request,
+    admin: User = Depends(require_admin_user),
+    db: Session = Depends(get_db),
+):
+    """Encerra imediatamente uma sessão/dispositivo específico (restrito a administradores)."""
+    sess = db.query(UserSession).filter(UserSession.id == session_id).first()
+    if not sess:
+        raise HTTPException(status_code=404, detail="Sessão não encontrada.")
+    sess.is_revoked = 1
+    sess.revoked_at = datetime.datetime.now(datetime.UTC)
+    db.add(sess)
+    AuditService.record(
+        db,
+        action="auth.session_revoke",
+        entity_type="user",
+        entity_id=sess.user_id,
+        current_user=admin,
+        summary=f"Sessão #{sess.id} ({sess.device_label or 'dispositivo'}) encerrada por '{admin.username}'.",
+        details={"session_id": sess.id, "ip_address": sess.ip_address},
+        status="success",
+        ip_address=get_client_ip(request),
+        commit=False,
+    )
+    db.commit()
+    return {"message": "Sessão encerrada com sucesso.", "session_id": session_id}

@@ -14,7 +14,7 @@ from app.api.routers.auth import get_current_user
 from app.constants import DEFAULT_PERIOD, PERIOD_DAYS_MAP
 from app.database import get_db
 from app.models import Client, Invoice, User
-from app.schemas import DashboardStats, ChartData, ChartPoint
+from app.schemas import DashboardStats, ChartData, ChartPoint, YoYYearSummary
 from app.services.html_xml_service import enriquecer_nota_com_xml
 
 logger = logging.getLogger(__name__)
@@ -160,11 +160,12 @@ def get_chart_data(
     period: str = DEFAULT_PERIOD,
     client_id: Optional[int] = None,
     date_mode: str = Query("emissao", description="Modo de data: emissao | competencia"),
-    compare_yoy: bool = Query(False, description="Incluir série comparativa do mesmo período no ano anterior"),
+    compare_yoy: bool = Query(False, description="Incluir série comparativa multi-ano (até 10 anos anteriores)"),
+    yoy_years_count: int = Query(5, ge=1, le=10, description="Quantidade de anos anteriores na série histórica (padrão: 5, máx: 10)"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Obter série temporal por período, suportando Emissão vs. Competência e comparativo anual (YoY)."""
+    """Obter série temporal por período, suportando Emissão vs. Competência e série histórica multi-ano (5 a 10 anos)."""
     mode = _normalize_date_mode(date_mode)
     days = PERIOD_DAYS_MAP.get(period, 30)
     today = datetime.datetime.now(datetime.UTC).date()
@@ -178,6 +179,15 @@ def get_chart_data(
 
     cur_buckets: Dict[str, Dict[str, float]] = {}
     yoy_buckets: Dict[str, float] = {}
+    multi_yoy_windows = (
+        [
+            (today.year - offset, _shift_year(cur_start, -offset), _shift_year(today, -offset))
+            for offset in range(1, yoy_years_count + 1)
+        ]
+        if compare_yoy
+        else []
+    )
+    multi_yoy_totals: Dict[int, float] = {yr: 0.0 for yr, _, _ in multi_yoy_windows}
 
     def _bucket_key(d: datetime.date) -> str:
         return d.strftime("%Y-%m") if by_month else d.isoformat()
@@ -197,10 +207,14 @@ def get_chart_data(
                 b["valor"] += val
             elif inv.tipo == "recebidas":
                 b["recebidas"] += 1
-        if compare_yoy and inv.tipo == "emitidas" and yoy_start <= ref_dt <= yoy_end:
-            aligned_dt = _shift_year(ref_dt, +1)
-            key_aligned = _bucket_key(aligned_dt)
-            yoy_buckets[key_aligned] = yoy_buckets.get(key_aligned, 0.0) + val
+        if compare_yoy and inv.tipo == "emitidas":
+            if yoy_start <= ref_dt <= yoy_end:
+                aligned_dt = _shift_year(ref_dt, +1)
+                key_aligned = _bucket_key(aligned_dt)
+                yoy_buckets[key_aligned] = yoy_buckets.get(key_aligned, 0.0) + val
+            for yr, w_start, w_end in multi_yoy_windows:
+                if w_start <= ref_dt <= w_end:
+                    multi_yoy_totals[yr] = multi_yoy_totals.get(yr, 0.0) + val
 
     all_keys = sorted(set(cur_buckets.keys()) | (set(yoy_buckets.keys()) if compare_yoy else set()))
     points: List[ChartPoint] = []
@@ -224,6 +238,14 @@ def get_chart_data(
 
     total_atual = round(total_atual, 2)
     total_yoy = round(total_yoy, 2)
+    yoy_years = [
+        YoYYearSummary(
+            year=yr,
+            total=round(float(multi_yoy_totals.get(yr, 0.0)), 2),
+            variacao_vs_atual_pct=_compute_yoy_pct(total_atual, round(float(multi_yoy_totals.get(yr, 0.0)), 2)),
+        )
+        for yr, _, _ in multi_yoy_windows
+    ]
     return ChartData(
         points=points,
         date_mode=mode,
@@ -231,6 +253,7 @@ def get_chart_data(
         total_atual=total_atual,
         total_yoy=total_yoy,
         variacao_yoy_pct=_compute_yoy_pct(total_atual, total_yoy) if compare_yoy else None,
+        yoy_years=yoy_years,
     )
 
 

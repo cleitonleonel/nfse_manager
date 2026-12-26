@@ -30,22 +30,33 @@ function getInitials(user) {
 
 export function switchUsersTab(tab = 'operadores') {
     const isAuditoria = tab === 'auditoria';
+    const isSessoes = tab === 'sessoes';
+    const isOperadores = !isAuditoria && !isSessoes;
     const secUsers = document.getElementById('admin-users-section');
     const secAudit = document.getElementById('admin-audit-section');
+    const secSessions = document.getElementById('admin-sessions-section');
     const btnUsers = document.getElementById('users-tab-btn-operadores');
     const btnAudit = document.getElementById('users-tab-btn-auditoria');
-    if (secUsers) secUsers.style.display = isAuditoria ? 'none' : 'block';
+    const btnSessions = document.getElementById('users-tab-btn-sessoes');
+    if (secUsers) secUsers.style.display = isOperadores ? 'block' : 'none';
     if (secAudit) secAudit.style.display = isAuditoria ? 'block' : 'none';
+    if (secSessions) secSessions.style.display = isSessoes ? 'block' : 'none';
     if (btnUsers) {
-        btnUsers.classList.toggle('active', !isAuditoria);
-        btnUsers.setAttribute('aria-selected', !isAuditoria ? 'true' : 'false');
+        btnUsers.classList.toggle('active', isOperadores);
+        btnUsers.setAttribute('aria-selected', isOperadores ? 'true' : 'false');
     }
     if (btnAudit) {
         btnAudit.classList.toggle('active', isAuditoria);
         btnAudit.setAttribute('aria-selected', isAuditoria ? 'true' : 'false');
     }
+    if (btnSessions) {
+        btnSessions.classList.toggle('active', isSessoes);
+        btnSessions.setAttribute('aria-selected', isSessoes ? 'true' : 'false');
+    }
     if (isAuditoria) {
         loadAuditLogs(1);
+    } else if (isSessoes) {
+        loadActiveSessions();
     }
 }
 
@@ -611,5 +622,59 @@ export async function exportAuditLogs(fmt = 'csv', anonymize = true) {
         completeTaskToast('Auditoria Exportada', `Arquivo ${fmt.toUpperCase()} anonimizado (LGPD) baixado.`, 3500);
     } catch (e) {
         await uiAlert({ title: 'Erro ao exportar trilha de auditoria', message: e.message, variant: 'error' });
+    }
+}
+
+export async function loadActiveSessions() {
+    const tbody = document.getElementById('sessions-table-body');
+    if (!tbody) return;
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text3);">Carregando estações conectadas...</td></tr>';
+    try {
+        const res = await api('/auth/sessions');
+        const items = Array.isArray(res?.items) ? res.items : [];
+        if (items.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:var(--text3); padding:18px;">Nenhuma estação conectada registrada nesta sessão.</td></tr>';
+            return;
+        }
+        tbody.innerHTML = items.map(s => {
+            const seen = s.last_seen_at ? new Date(s.last_seen_at).toLocaleString('pt-BR') : '-';
+            const currentBadge = s.is_current
+                ? ' <span class="badge badge-success" style="font-size:10.5px;">Esta estação</span>'
+                : '';
+            return `
+            <tr>
+              <td>
+                <div style="font-weight:600;">${escapeAttr(s.full_name || s.username)}${currentBadge}</div>
+                <div style="font-size:11.5px; color:var(--text3);">@${escapeAttr(s.username)} · ${escapeAttr(s.role)}</div>
+              </td>
+              <td style="font-size:12.5px;">${escapeAttr(s.device_label || 'Navegador')}</td>
+              <td style="font-family:var(--mono); font-size:12px;">${escapeAttr(s.ip_address || '-')}</td>
+              <td style="font-size:12px;">${escapeAttr(seen)}</td>
+              <td style="text-align:right;">
+                <button type="button" class="btn btn-secondary btn-sm btn-action-danger" onclick="App.revokeActiveSession(${Number(s.id)})" title="Desconectar esta estação imediatamente">
+                  Desconectar
+                </button>
+              </td>
+            </tr>`;
+        }).join('');
+    } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:var(--red);">Erro ao carregar sessões: ${escapeAttr(e.message)}</td></tr>`;
+    }
+}
+
+export async function revokeActiveSession(sessionId) {
+    const ok = await uiConfirm({
+        title: 'Desconectar Estação',
+        message: 'Tem certeza que deseja encerrar imediatamente esta sessão? O operador precisará fazer login novamente.',
+        confirmText: 'Desconectar',
+        variant: 'danger',
+    });
+    if (!ok) return;
+    try {
+        await api(`/auth/sessions/${Number(sessionId)}`, 'DELETE');
+        completeTaskToast('Estação desconectada', 'Sessão revogada imediatamente.', 3000);
+        await loadActiveSessions();
+    } catch (e) {
+        await uiAlert({ title: 'Erro ao desconectar estação', message: e.message, variant: 'error' });
     }
 }
