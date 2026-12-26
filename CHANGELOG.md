@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.8.0 (2026-12-26)
+
+Comparativo a partir de `v0.7.4`.
+
+### Destaques
+
+Release v0.8.0: Série Histórica Multi-Ano (5 a 10 anos) no Dashboard, Controle de Acessos & Estações Conectadas com revogação imediata, Tesouraria & Recebíveis (parcelamento 60x, baixas parciais, adiantamentos, pendências de cancelamento e conciliação OFX/CSV), Apuração Assistida IBS/CBS + Simulador Split Payment 2026-2033+, Integração OpenCNPJ com cruzamento paralelo por recência, Motor Dual-Layout v1.01/v1.02 (NT 009) com auditoria normativa Jan/Mar 2027 (Ato Conjunto RFB/CGIBS 7/2026) e Manual Oficial do Usuário em PDF.
+
+### Novas Funcionalidades
+
+- `d9f5066` feat: adiciona Motor Dual-Layout v1.01/v1.02 (NT 009) e Auditoria Normativa Jan/Mar 2027 (Ato Conjunto RFB/CGIBS 7/2026 — Fase 3) (cleitonleonel)
+- `0d6be68` feat: adiciona módulo Tesouraria & Recebíveis (parcelamento 60x, baixas, adiantamentos, pendências de cancelamento e conciliação OFX/CSV — Fase 2) (cleitonleonel)
+- `b3e373c` feat: adiciona Série Histórica 5-10 Anos no Dashboard e Controle de Acessos/Estações Conectadas (Fase 1) (cleitonleonel)
+- `11a16ef` feat: integra OpenCNPJ com cruzamento paralelo por recência e completude (OpenCNPJ + BrasilAPI + fallback ReceitaWS) (cleiton)
+- `9a3f699` feat: adiciona Apuração Assistida IBS/CBS (Débitos x Créditos) e Simulador de Fluxo de Caixa Split Payment (LC 214/2025) (cleiton)
+
+### Documentação
+
+- `a3a9b68` docs: gera Manual Oficial do Usuário em PDF e atualiza README e catálogo MCP para v0.8.0 (Fase 4) (cleitonleonel)
+
+### Resumo por Camada
+
+- **Raiz & Configuração**: 2 arquivo(s)
+- **Backend (API, Serviços & Banco)**: 15 arquivo(s)
+- **Documentação**: 2 arquivo(s)
+- **Frontend SPA**: 14 arquivo(s)
+- **CI/CD & Automação**: 1 arquivo(s)
+- **Testes Automatizados**: 6 arquivo(s)
+
 ## v0.7.4 (2026-12-07)
 
 Comparativo a partir de `v0.7.2`.

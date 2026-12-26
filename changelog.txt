@@ -2,6 +2,78 @@ NFSe Manager Pro — Registro Detalhado de Alterações (Changelog para Análise
 Gerado automaticamente por scripts/bump_version.py
 
 ================================================================================
+VERSAO v0.8.0  (Data: 2026-12-26 01:23:38)
+Base anterior: v0.7.4 (tag: v0.7.4)
+Commits incluidos: 6 | Arquivos pendentes no workspace: 1
+================================================================================
+
+[RESUMO / DESTAQUES DA VERSAO]
+Release v0.8.0: Série Histórica Multi-Ano (5 a 10 anos) no Dashboard, Controle de Acessos & Estações Conectadas com revogação imediata, Tesouraria & Recebíveis (parcelamento 60x, baixas parciais, adiantamentos, pendências de cancelamento e conciliação OFX/CSV), Apuração Assistida IBS/CBS + Simulador Split Payment 2026-2033+, Integração OpenCNPJ com cruzamento paralelo por recência, Motor Dual-Layout v1.01/v1.02 (NT 009) com auditoria normativa Jan/Mar 2027 (Ato Conjunto RFB/CGIBS 7/2026) e Manual Oficial do Usuário em PDF.
+
+Resumo git (v0.7.4..HEAD): 39 files changed, 4052 insertions(+), 129 deletions(-)
+
+[ALTERACOES POR CATEGORIA (COMMITS)]
+  * Novas Funcionalidades (5):
+      - [d9f5066] (2026-12-26) feat: adiciona Motor Dual-Layout v1.01/v1.02 (NT 009) e Auditoria Normativa Jan/Mar 2027 (Ato Conjunto RFB/CGIBS 7/2026 — Fase 3) — cleitonleonel
+      - [0d6be68] (2026-12-26) feat: adiciona módulo Tesouraria & Recebíveis (parcelamento 60x, baixas, adiantamentos, pendências de cancelamento e conciliação OFX/CSV — Fase 2) — cleitonleonel
+      - [b3e373c] (2026-12-26) feat: adiciona Série Histórica 5-10 Anos no Dashboard e Controle de Acessos/Estações Conectadas (Fase 1) — cleitonleonel
+      - [11a16ef] (2026-12-09) feat: integra OpenCNPJ com cruzamento paralelo por recência e completude (OpenCNPJ + BrasilAPI + fallback ReceitaWS) — cleiton
+      - [9a3f699] (2026-12-08) feat: adiciona Apuração Assistida IBS/CBS (Débitos x Créditos) e Simulador de Fluxo de Caixa Split Payment (LC 214/2025) — cleiton
+  * Documentação (1):
+      - [a3a9b68] (2026-12-26) docs: gera Manual Oficial do Usuário em PDF e atualiza README e catálogo MCP para v0.8.0 (Fase 4) — cleitonleonel
+
+[ALTERACOES LOCAIS DETECTADAS NO WORKSPACE]
+  - [??] backend/migrations/versions/0011_create_user_sessions.py
+
+[INVENTARIO DE ARQUIVOS MODIFICADOS POR CAMADA (PARA ANALISE)]
+  [Raiz & Configuração] (2 arquivos)
+      M          README.md
+      M          mcp_server/server.py
+  [Backend (API, Serviços & Banco)] (15 arquivos)
+      M          backend/app/api/routers/analytics.py
+      M          backend/app/api/routers/auth.py
+      M          backend/app/api/routers/catalogs.py
+      M          backend/app/api/routers/reports.py
+      M          backend/app/api/routers/tax.py
+      A          backend/app/api/routers/treasury.py
+      M          backend/app/main.py
+      M          backend/app/models.py
+      M          backend/app/schemas.py
+      M          backend/app/services/adn_service.py
+      A          backend/app/services/layout_2027_service.py
+      M          backend/app/services/lookup_service.py
+      A          backend/app/services/split_payment_service.py
+      A          backend/app/services/treasury_service.py
+      A (novo)   backend/migrations/versions/0011_create_user_sessions.py
+  [Documentação] (2 arquivos)
+      A          docs/assets/Manual-NFSe-Manager-Pro.pdf
+      M          docs/mcp.md
+  [Frontend SPA] (14 arquivos)
+      M          frontend/css/pages/dashboard.css
+      M          frontend/index.html
+      M          frontend/js/core/router.js
+      M          frontend/js/main.js
+      M          frontend/js/pages/about.js
+      M          frontend/js/pages/dashboard.js
+      M          frontend/js/pages/invoices.js
+      A          frontend/js/pages/treasury.js
+      M          frontend/js/pages/users.js
+      M          frontend/views/about.html
+      M          frontend/views/dashboard.html
+      M          frontend/views/invoices.html
+      A          frontend/views/treasury.html
+      M          frontend/views/users.html
+  [CI/CD & Automação] (1 arquivos)
+      A          scripts/build_user_manual_pdf.py
+  [Testes Automatizados] (6 arquivos)
+      A          tests/test_apuracao_split_payment.py
+      M          tests/test_full_coverage_nfse_manager.py
+      A          tests/test_lookup_cnpj_merge.py
+      A          tests/test_phase1_yoy_and_sessions.py
+      A          tests/test_phase2_treasury.py
+      A          tests/test_phase3_layout_2027.py
+
+================================================================================
 VERSAO v0.7.4  (Data: 2026-12-07 13:31:23)
 Base anterior: v0.7.3 (tag: v0.7.2)
 Commits incluidos: 5 | Arquivos pendentes no workspace: 0
